@@ -4,6 +4,7 @@ import com.corundumstudio.socketio.Configuration;
 import com.corundumstudio.socketio.SocketIOServer;
 import com.startitan.config.SocketIoProperties;
 import com.startitan.service.GameEngineService;
+import com.startitan.service.PlayerTokenService;
 import com.startitan.web.dto.PlayerJoinMessage;
 import jakarta.annotation.PreDestroy;
 import org.springframework.stereotype.Component;
@@ -11,9 +12,12 @@ import org.springframework.stereotype.Component;
 @Component
 public class SocketIoServer {
 
+    private static final String UNKNOWN_PLAYER = "Your session has expired. Please reload the page.";
+
     private final SocketIOServer server;
 
-    public SocketIoServer(SocketIoProperties socketIoProperties, GameEngineService gameEngineService) {
+    public SocketIoServer(SocketIoProperties socketIoProperties, GameEngineService gameEngineService,
+                          PlayerTokenService playerTokenService) {
         Configuration configuration = new Configuration();
         configuration.setHostname(socketIoProperties.host());
         configuration.setPort(socketIoProperties.port());
@@ -25,14 +29,18 @@ public class SocketIoServer {
             // Connection acknowledged by Socket.IO handshake.
         });
 
-        server.addEventListener("createNewGame", String.class, (client, userName, ackSender) -> {
-            var game = gameEngineService.createNewGame();
-            gameEngineService.addNewPlayer(client, game.id, userName);
-            client.sendEvent("state", gameEngineService.asJsonMap(game));
-        });
+        server.addEventListener("createNewGame", String.class, (client, token, ackSender) ->
+            playerTokenService.verify(token).ifPresentOrElse(player -> {
+                var game = gameEngineService.createNewGame();
+                gameEngineService.addNewPlayer(client, game.id, player);
+                client.sendEvent("state", gameEngineService.asJsonMap(game));
+            }, () -> client.sendEvent("joinRejected", UNKNOWN_PLAYER))
+        );
 
         server.addEventListener("playerJoin", PlayerJoinMessage.class, (client, data, ackSender) ->
-            gameEngineService.addNewPlayer(client, data.selectedGameId(), data.user())
+            playerTokenService.verify(data.token()).ifPresentOrElse(
+                player -> gameEngineService.addNewPlayer(client, data.selectedGameId(), player),
+                () -> client.sendEvent("joinRejected", UNKNOWN_PLAYER))
         );
 
         // Clients send two arguments: emit("playerAction", gameId, orderJson).

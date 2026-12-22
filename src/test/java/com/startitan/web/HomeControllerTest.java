@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.corundumstudio.socketio.SocketIOClient;
 import com.startitan.service.GameEngineService;
+import com.startitan.service.Player;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -28,7 +29,8 @@ class HomeControllerTest {
     void sessionUserEndpointReturnsUser() throws Exception {
         mockMvc.perform(get("/session/user"))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.user").exists());
+            .andExpect(jsonPath("$.user").exists())
+            .andExpect(jsonPath("$.token").exists());
     }
 
     @Test
@@ -36,7 +38,7 @@ class HomeControllerTest {
         SocketIOClient socket = Mockito.mock(SocketIOClient.class);
         Mockito.when(socket.getSessionId()).thenReturn(UUID.randomUUID());
         var game = gameEngineService.createNewGame();
-        gameEngineService.addNewPlayer(socket, game.id, "alice");
+        gameEngineService.addNewPlayer(socket, game.id, new Player("guest:alice", "alice"));
 
         mockMvc.perform(get("/test"))
             .andExpect(status().isOk())

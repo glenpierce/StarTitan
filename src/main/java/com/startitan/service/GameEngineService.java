@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -20,6 +21,10 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class GameEngineService {
+
+    /** Seats 0-3 are for players; PlayerData index 4 is the neutral side. */
+    private static final int MAX_PLAYERS = 4;
+    private static final Set<String> RESEARCHABLE = Set.of("weapons", "defense", "manufacturing");
 
     private final List<GameSession> games = new CopyOnWriteArrayList<>();
     private final Random random = new Random();
@@ -51,29 +56,33 @@ public class GameEngineService {
         }
     }
 
-    public synchronized void addNewPlayer(SocketIOClient socket, Integer gameId, String userName) {
+    public synchronized void addNewPlayer(SocketIOClient socket, Integer gameId, Player player) {
         GameSession game = getGameById(gameId);
         if (game == null) {
+            socket.sendEvent("joinRejected", "That game no longer exists.");
             return;
         }
 
-        int existingNameIndex = game.playerNames.indexOf(userName);
-        if (existingNameIndex > -1) {
-            game.players.set(existingNameIndex, socket.getSessionId().toString());
-            game.sockets.set(existingNameIndex, socket);
-            game.map.playerData.get(existingNameIndex).id = socket.getSessionId().toString();
-        } else {
-            int index = game.players.size();
-            game.players.add(socket.getSessionId().toString());
+        String socketId = socket.getSessionId().toString();
+        int seat = game.playerKeys.indexOf(player.key());
+        if (seat > -1) {
+            game.players.set(seat, socketId);
+            game.sockets.set(seat, socket);
+        } else if (game.players.size() < MAX_PLAYERS) {
+            seat = game.players.size();
+            game.players.add(socketId);
             game.sockets.add(socket);
-            game.playerNames.add(userName);
-            game.map.playerData.get(index).id = socket.getSessionId().toString();
+            game.playerKeys.add(player.key());
+            game.playerNames.add(player.name());
+        } else {
+            socket.sendEvent("joinRejected", "That game is full.");
+            return;
         }
 
         // Resumes a game that was paused because everyone had left.
         game.state = "STARTED";
 
-        socket.sendEvent("playerAdded", game.id);
+        socket.sendEvent("playerAdded", game.id, seat);
     }
 
     public synchronized void removePlayer(String socketId) {
@@ -304,27 +313,24 @@ public class GameEngineService {
     }
 
     private void dispatchOrder(String socketId, GameSession game, JsonNode order) {
+        int seat = game.players.indexOf(socketId);
+        if (seat < 0) {
+            return;
+        }
+
         JsonNode rootOrder = order.path("order").path(0);
         String type = rootOrder.path("type").asText();
 
         switch (type) {
-            case "increment" -> {
-                if ("1".equals(rootOrder.path("industry").asText())) {
-                    incrementIndustry(game, rootOrder.path("id").asText());
-                } else if ("1".equals(rootOrder.path("science").asText())) {
-                    incrementScience(game, rootOrder.path("id").asText());
-                } else if ("1".equals(rootOrder.path("economy").asText())) {
-                    incrementEconomy(game, rootOrder.path("id").asText());
-                }
-            }
+            case "increment" -> incrementStar(game, seat, rootOrder);
             case "shipOrder" -> {
-                transmitShipOrders(game, rootOrder);
+                transmitShipOrders(game, seat, rootOrder);
                 sendStateTo(socketId, game);
             }
             case "researchTarget" -> {
-                PlayerData player = game.getPlayerById(socketId);
-                if (player != null) {
-                    player.researchTarget = rootOrder.path("tech").asText("manufacturing");
+                String tech = rootOrder.path("tech").asText();
+                if (RESEARCHABLE.contains(tech)) {
+                    game.map.playerData.get(seat).researchTarget = tech;
                 }
             }
             default -> {
@@ -340,65 +346,55 @@ public class GameEngineService {
         }
     }
 
-    private void transmitShipOrders(GameSession game, JsonNode rootOrder) {
-        String origin = rootOrder.path("origin").asText();
-        int numberOfShips = rootOrder.path("numberOfShips").asInt();
-
-        for (MapObject mapObject : game.map.mapObjects) {
-            if ("star".equals(mapObject.type) && origin.equals(mapObject.id)) {
-                mapObject.ships -= numberOfShips;
-                break;
-            }
-        }
-
-        String destination = rootOrder.path("destination").isArray()
+    private void transmitShipOrders(GameSession game, int seat, JsonNode rootOrder) {
+        MapObject origin = findOwnedStar(game, seat, rootOrder.path("origin").asText());
+        String destinationId = rootOrder.path("destination").isArray()
             ? rootOrder.path("destination").path(0).asText()
             : rootOrder.path("destination").asText();
+        MapObject destination = findStar(game, destinationId);
+        int numberOfShips = rootOrder.path("numberOfShips").asInt();
 
+        if (origin == null || destination == null || numberOfShips < 1 || numberOfShips > origin.ships) {
+            return;
+        }
+
+        origin.ships -= numberOfShips;
+        // Position and owner come from the star, never from the client.
         game.map.mapObjects.add(new MapObject(
-            "ship", "ship", numberOfShips, destination,
-            rootOrder.path("x").asDouble(), rootOrder.path("y").asDouble(),
-            0, 0, 0, 0, rootOrder.path("owner").asInt()
+            "ship", "ship", numberOfShips, destination.id, origin.x, origin.y, 0, 0, 0, 0, seat
         ));
     }
 
-    private void incrementIndustry(GameSession game, String starId) {
-        for (MapObject mapObject : game.map.mapObjects) {
-            if (starId.equals(mapObject.id)) {
-                int owner = mapObject.owner;
-                if (owner < game.map.playerData.size() && game.map.playerData.get(owner).credits >= mapObject.industry) {
-                    game.map.playerData.get(owner).credits -= mapObject.industry;
-                    mapObject.industry += 1;
-                }
-                break;
+    private void incrementStar(GameSession game, int seat, JsonNode rootOrder) {
+        MapObject star = findOwnedStar(game, seat, rootOrder.path("id").asText());
+        if (star == null) {
+            return;
+        }
+
+        PlayerData player = game.map.playerData.get(seat);
+        if ("1".equals(rootOrder.path("industry").asText())) {
+            if (player.spend(star.industry)) {
+                star.industry += 1;
+            }
+        } else if ("1".equals(rootOrder.path("science").asText())) {
+            if (player.spend(star.science)) {
+                star.science += 1;
+            }
+        } else if ("1".equals(rootOrder.path("economy").asText())) {
+            if (player.spend(star.economy)) {
+                star.economy += 1;
             }
         }
     }
 
-    private void incrementScience(GameSession game, String starId) {
-        for (MapObject mapObject : game.map.mapObjects) {
-            if (starId.equals(mapObject.id)) {
-                int owner = mapObject.owner;
-                if (owner < game.map.playerData.size() && game.map.playerData.get(owner).credits >= mapObject.science) {
-                    game.map.playerData.get(owner).credits -= mapObject.science;
-                    mapObject.science += 1;
-                }
-                break;
-            }
-        }
+    private MapObject findOwnedStar(GameSession game, int seat, String starId) {
+        MapObject star = findStar(game, starId);
+        return star != null && star.owner == seat ? star : null;
     }
 
-    private void incrementEconomy(GameSession game, String starId) {
-        for (MapObject mapObject : game.map.mapObjects) {
-            if (starId.equals(mapObject.id)) {
-                int owner = mapObject.owner;
-                if (owner < game.map.playerData.size() && game.map.playerData.get(owner).credits >= mapObject.economy) {
-                    game.map.playerData.get(owner).credits -= mapObject.economy;
-                    mapObject.economy += 1;
-                }
-                break;
-            }
-        }
+    private MapObject findStar(GameSession game, String starId) {
+        MapObject found = findMapObjectById(game.map, starId);
+        return found != null && "star".equals(found.type) ? found : null;
     }
 
     private void shipCombat(GameSession game, MapObject defender, MapObject attacker) {
@@ -440,23 +436,15 @@ public class GameEngineService {
         public String state = "PAUSED";
         public int shipSpeed;
         public int gameSpeed;
+        // Never serialized: a socket id is enough to send messages as that player.
+        @JsonIgnore
         public final List<String> players = new ArrayList<>();
+        @JsonIgnore
+        public final List<String> playerKeys = new ArrayList<>();
         public final List<String> playerNames = new ArrayList<>();
         @JsonIgnore
         public final List<SocketIOClient> sockets = new ArrayList<>();
         public final GameMap map = new GameMap();
-
-        public PlayerData getPlayerById(String socketId) {
-            for (PlayerData player : map.playerData) {
-                if (socketId.equals(player.id)) {
-                    return player;
-                }
-                if (socketId.length() > 2 && socketId.substring(2).equals(player.id)) {
-                    return player;
-                }
-            }
-            return null;
-        }
     }
 
     public static class GameMap {
@@ -518,6 +506,14 @@ public class GameEngineService {
         public int weaponsProgress = 0;
         public int defenseProgress = 0;
         public int manufacturingProgress = 0;
+
+        private boolean spend(int cost) {
+            if (credits < cost) {
+                return false;
+            }
+            credits -= cost;
+            return true;
+        }
 
         private int getProgressForTarget() {
             return switch (researchTarget) {

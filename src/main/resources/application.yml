@@ -1,5 +1,8 @@
 server:
   port: ${SERVER_PORT:3000}
+  servlet:
+    session:
+      timeout: 24h # a guest keeps their seat in a game only as long as their session
 
 spring:
   datasource:

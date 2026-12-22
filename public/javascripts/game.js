@@ -16,7 +16,9 @@ let map;
 let clickableArea = 20;
 const socket = io("http://" + window.location.hostname + ":9092");
 let gameId;
+let playerIndex;
 let userName = null;
+let playerToken = null;
 
 window.onload = async function() {
     const [session, games] = await Promise.all([
@@ -24,10 +26,12 @@ window.onload = async function() {
         fetch("/getGames").then((response) => response.json())
     ]);
     userName = session.user;
+    playerToken = session.token;
     showGameSelectDialog(games);
 };
 
-function showGameSelectDialog(games) {
+function showGameSelectDialog(games, message) {
+    document.getElementById("gameSelectDialog")?.remove();
     let gameSelectDialog = document.createElement("div");
     gameSelectDialog.id ="gameSelectDialog";
 
@@ -35,6 +39,13 @@ function showGameSelectDialog(games) {
         let nameTag = document.createElement("div");
         nameTag.textContent = userName;
         gameSelectDialog.append(nameTag);
+    }
+
+    if (message != null) {
+        let messageElement = document.createElement("div");
+        messageElement.className = "margin";
+        messageElement.textContent = message;
+        gameSelectDialog.append(messageElement);
     }
 
     games.forEach((game) => {
@@ -52,7 +63,7 @@ function showGameSelectDialog(games) {
     createGameButton.className = "clickable margin";
     createGameButton.textContent = "Create new game";
     createGameButton.addEventListener("click", function () {
-        socket.emit("createNewGame", userName);
+        socket.emit("createNewGame", playerToken);
         hideModal("gameSelectDialog");
     });
     gameSelectDialog.append(createGameButton);
@@ -73,8 +84,7 @@ function hideModal(id) {
 }
 
 function selectGame(selectedGameId) {
-    gameId = selectedGameId;
-    socket.emit('playerJoin', {selectedGameId: selectedGameId, user: userName});
+    socket.emit('playerJoin', {selectedGameId: selectedGameId, token: playerToken});
 }
 
 // A reconnect gets a new socket id, so rejoin or the server no longer knows this player.
@@ -84,8 +94,15 @@ socket.on('connect', function() {
     }
 });
 
-socket.on('playerAdded', function(data) {
-    gameId = data;
+socket.on('playerAdded', function(joinedGameId, seat) {
+    gameId = joinedGameId;
+    playerIndex = seat;
+});
+
+socket.on('joinRejected', async function(reason) {
+    gameId = null;
+    const games = await fetch("/getGames").then((response) => response.json());
+    showGameSelectDialog(games, reason);
 });
 
 let selectionPanel = document.getElementById("selectionPanel");
@@ -532,11 +549,6 @@ function getPlayerColor(player) {
 }
 
 function getThisPlayer() {
-    for (let i = 0; i < map.PlayerData.length; i++) {
-        if (map.PlayerData[i].id.toString() == socket.id) {
-            map.PlayerData[i].ordinal = i;
-            return map.PlayerData[i];
-        }
-    }
-    return {id:socket.id};
+    map.PlayerData[playerIndex].ordinal = playerIndex;
+    return map.PlayerData[playerIndex];
 }
