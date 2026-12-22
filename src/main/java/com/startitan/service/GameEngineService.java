@@ -25,12 +25,16 @@ public class GameEngineService {
 
     /** Seats 0-3 are for players; PlayerData index 4 is the neutral side. */
     private static final int MAX_PLAYERS = 4;
+    private static final int TURN_MILLIS = 10_000;
+    private static final double MIN_STAR_DISTANCE = 55;
     private static final Set<String> RESEARCHABLE = Set.of("weapons", "defense", "manufacturing");
 
     private final List<GameSession> games = new CopyOnWriteArrayList<>();
     private final Random random = new Random();
     private final ObjectMapper objectMapper = JsonMapper.shared();
     private volatile Integer newestGameId;
+    private long nextTurnAtNanos = System.nanoTime();
+    private long shipsLaunched;
 
     public synchronized GameSession createNewGame() {
         GameSession game = new GameSession();
@@ -80,10 +84,15 @@ public class GameEngineService {
             return;
         }
 
+        PlayerData playerData = game.map.playerData.get(seat);
+        playerData.name = player.name();
+        playerData.connected = true;
+
         // Resumes a game that was paused because everyone had left.
         game.state = "STARTED";
 
         socket.sendEvent("playerAdded", game.id, seat);
+        broadcastState(game);
     }
 
     public synchronized void removePlayer(String socketId) {
@@ -92,9 +101,11 @@ public class GameEngineService {
                 if (socketId.equals(game.players.get(i))) {
                     game.players.set(i, null);
                     game.sockets.set(i, null);
+                    game.map.playerData.get(i).connected = false;
                     if (game.players.stream().noneMatch(Objects::nonNull)) {
                         game.state = "PAUSED";
                     }
+                    broadcastState(game);
                 }
             }
         }
@@ -115,6 +126,9 @@ public class GameEngineService {
     }
 
     public synchronized String asJsonMap(GameSession game) {
+        game.map.shipSpeed = game.shipSpeed;
+        game.map.turnMillis = TURN_MILLIS;
+        game.map.nextTurnInMillis = Math.max(0, (nextTurnAtNanos - System.nanoTime()) / 1_000_000);
         try {
             return objectMapper.writeValueAsString(game.map);
         } catch (JacksonException e) {
@@ -140,8 +154,9 @@ public class GameEngineService {
         return null;
     }
 
-    @Scheduled(fixedDelay = 10_000)
+    @Scheduled(fixedRate = TURN_MILLIS)
     public synchronized void gameLoop() {
+        nextTurnAtNanos = System.nanoTime() + TURN_MILLIS * 1_000_000L;
         for (GameSession game : games) {
             if ("PAUSED".equals(game.state)) {
                 continue;
@@ -202,11 +217,15 @@ public class GameEngineService {
                 player.setProgressForTarget(currentProgress);
             }
 
-            String mapJson = asJsonMap(game);
-            for (SocketIOClient socket : game.sockets) {
-                if (socket != null) {
-                    socket.sendEvent("state", mapJson);
-                }
+            broadcastState(game);
+        }
+    }
+
+    private void broadcastState(GameSession game) {
+        String mapJson = asJsonMap(game);
+        for (SocketIOClient socket : game.sockets) {
+            if (socket != null) {
+                socket.sendEvent("state", mapJson);
             }
         }
     }
@@ -247,6 +266,8 @@ public class GameEngineService {
             "Corvus", "Naos", "Pherkad", "Polaris", "Pollux", "Rana", "Regor", "Rigel", "Sabik", "Zain"
         ));
 
+        map.mapObjects.add(new MapObject("Orion", "star", 5, null, 300, 300, 10, 0, 0, 0, 4));
+
         for (int i = 0; i < 4; i++) {
             int xMin;
             int xMax;
@@ -281,27 +302,38 @@ public class GameEngineService {
             }
 
             for (int j = 0; j < 9; j++) {
-                map.mapObjects.add(new MapObject(
-                    popRandomStarName(starNames), "star", 0, null,
-                    randomBetween(xMin, xMax), randomBetween(yMin, yMax),
-                    10, 0, 0, 0, 4
-                ));
+                map.mapObjects.add(starInOpenSpace(map, popRandomStarName(starNames), xMin, xMax, yMin, yMax, 0, 4));
             }
 
-            map.mapObjects.add(new MapObject(
-                popRandomStarName(starNames), "star", 0, null,
-                randomBetween(xMin, xMax), randomBetween(yMin, yMax),
-                10, 1, 1, 1, i
-            ));
+            map.mapObjects.add(starInOpenSpace(map, popRandomStarName(starNames), xMin, xMax, yMin, yMax, 1, i));
         }
-
-        map.mapObjects.add(new MapObject("Orion", "star", 5, null, 300, 300, 10, 0, 0, 0, 4));
 
         for (int i = 0; i < 5; i++) {
             PlayerData player = new PlayerData();
             player.id = Integer.toString(i);
             map.playerData.add(player);
         }
+    }
+
+    /** Keeps stars far enough apart to read and click; after many misses, settles for the roomiest spot tried. */
+    private MapObject starInOpenSpace(GameMap map, String name, int xMin, int xMax, int yMin, int yMax,
+                                      int development, int owner) {
+        int bestX = 0;
+        int bestY = 0;
+        double bestDistance = -1;
+        for (int attempt = 0; attempt < 500 && bestDistance < MIN_STAR_DISTANCE; attempt++) {
+            int x = randomBetween(xMin, xMax);
+            int y = randomBetween(yMin, yMax);
+            double nearest = map.mapObjects.stream()
+                .mapToDouble(other -> getDistanceBetween(x, y, other.x, other.y))
+                .min().orElse(Double.MAX_VALUE);
+            if (nearest > bestDistance) {
+                bestX = x;
+                bestY = y;
+                bestDistance = nearest;
+            }
+        }
+        return new MapObject(name, "star", 0, null, bestX, bestY, 10, development, development, development, owner);
     }
 
     private String popRandomStarName(List<String> starNames) {
@@ -324,10 +356,7 @@ public class GameEngineService {
 
         switch (type) {
             case "increment" -> incrementStar(game, seat, rootOrder);
-            case "shipOrder" -> {
-                transmitShipOrders(game, seat, rootOrder);
-                sendStateTo(socketId, game);
-            }
+            case "shipOrder" -> transmitShipOrders(game, seat, rootOrder);
             case "researchTarget" -> {
                 String tech = rootOrder.path("tech").asString("");
                 if (RESEARCHABLE.contains(tech)) {
@@ -338,13 +367,9 @@ public class GameEngineService {
                 // Ignore unknown order types from stale clients.
             }
         }
-    }
 
-    private void sendStateTo(String socketId, GameSession game) {
-        int index = game.players.indexOf(socketId);
-        if (index > -1) {
-            game.sockets.get(index).sendEvent("state", asJsonMap(game));
-        }
+        // Accepted or not, show the player where things stand instead of making them wait for the next turn.
+        game.sockets.get(seat).sendEvent("state", asJsonMap(game));
     }
 
     private void transmitShipOrders(GameSession game, int seat, JsonNode rootOrder) {
@@ -362,7 +387,7 @@ public class GameEngineService {
         origin.ships -= numberOfShips;
         // Position and owner come from the star, never from the client.
         game.map.mapObjects.add(new MapObject(
-            "ship", "ship", numberOfShips, destination.id, origin.x, origin.y, 0, 0, 0, 0, seat
+            "ship-" + ++shipsLaunched, "ship", numberOfShips, destination.id, origin.x, origin.y, 0, 0, 0, 0, seat
         ));
     }
 
@@ -452,6 +477,11 @@ public class GameEngineService {
         private final List<MapObject> mapObjects = new ArrayList<>();
         private final List<PlayerData> playerData = new ArrayList<>();
 
+        // Refreshed each time the map is sent to a client.
+        public int shipSpeed;
+        public int turnMillis;
+        public long nextTurnInMillis;
+
         @JsonProperty("MAP")
         public List<MapObject> getMAP() {
             return mapObjects;
@@ -494,6 +524,8 @@ public class GameEngineService {
 
     public static class PlayerData {
         public String id;
+        public String name;
+        public boolean connected;
         public int credits = 0;
         public int creditsPerTurn = 0;
         public int range = 1;

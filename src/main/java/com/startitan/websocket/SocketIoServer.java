@@ -33,7 +33,6 @@ public class SocketIoServer {
             playerTokenService.verify(token).ifPresentOrElse(player -> {
                 var game = gameEngineService.createNewGame();
                 gameEngineService.addNewPlayer(client, game.id, player);
-                client.sendEvent("state", gameEngineService.asJsonMap(game));
             }, () -> client.sendEvent("joinRejected", UNKNOWN_PLAYER))
         );
 

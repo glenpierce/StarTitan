@@ -32,6 +32,7 @@ public class AuthController {
         }
 
         session.setAttribute("user", request.username());
+        session.setAttribute("displayName", authService.displayName(request.username()));
         session.setAttribute("playerKey", "user:" + request.username());
         return ResponseEntity.ok("/welcome");
     }

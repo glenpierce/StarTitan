@@ -2,36 +2,63 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Star Titan</title>
     <link rel="stylesheet" href="/stylesheets/style.css">
+    <link rel="stylesheet" href="/stylesheets/game.css">
 </head>
-<body style="background-color:black">
-<br>
-<div id="selectionPanel" style="width:100px; position: fixed;"></div>
-<div id="infoPanel" style="position: fixed; bottom: 0; color: white; font-family: monospace; display: none;">
-    <div style="display: flex; padding: 8px;">
-        <div style="padding-right: 4px;">Credits</div>
-        <div id="creditsValue"></div>
-        <div id="creditsPerTurn" style="margin-left: auto;"></div>
+<body class="game">
+<main id="mapArea">
+    <canvas id="domCanvas"></canvas>
+    <div id="mapHint" hidden></div>
+    <div id="mapControls" hidden>
+        <button type="button" id="zoomIn" title="Zoom in (+)" aria-label="Zoom in">+</button>
+        <button type="button" id="zoomOut" title="Zoom out (-)" aria-label="Zoom out">&minus;</button>
+        <button type="button" id="zoomFit" title="Show the whole map (0)">Fit</button>
     </div>
-    <div style="display: flex; padding: 8px;" onclick="setResearchTarget('weapons')" class="clickable">
-        <div style="padding-right: 4px;">Weapons</div>
-        <div id="weaponsValue"></div>
-        <progress id="weaponsProgress" max="10"></progress>
-    </div>
-    <div style="display: flex; padding: 8px;" onclick="setResearchTarget('defense')" class="clickable">
-        <div style="padding-right: 4px;">Defense</div>
-        <div id="defenseValue"></div>
-        <progress id="defenseProgress" max="10"></progress>
-    </div>
-    <div style="display: flex; padding: 8px;" onclick="setResearchTarget('manufacturing')" class="clickable">
-        <div style="padding-right: 4px;">Manufacturing</div>
-        <div id="manufacturingValue"></div>
-        <progress id="manufacturingProgress" max="10"></progress>
-    </div>
-</div>
-<div id="playerData" style="color: white; font-family: monospace;"></div>
-<canvas id="domCanvas" width="1100" height="650" style="border:1px solid #000000; padding-top:80px;"></canvas>
+    <div id="playerData"></div>
+</main>
+
+<aside id="sidePanel" hidden>
+    <section>
+        <div class="row"><span>Next turn</span><span id="turnCountdown"></span></div>
+        <progress id="turnProgress" max="1" value="0"></progress>
+        <div class="row"><span>Credits</span><span><b id="creditsValue"></b> <span id="creditsPerTurn" class="dim"></span></span></div>
+    </section>
+
+    <section>
+        <h2>Research <span id="sciencePerTurn" class="dim"></span></h2>
+        <button type="button" class="tech" data-tech="weapons">
+            <span class="row"><span>Weapons</span><span class="level"></span></span><progress></progress>
+        </button>
+        <button type="button" class="tech" data-tech="defense">
+            <span class="row"><span>Defense</span><span class="level"></span></span><progress></progress>
+        </button>
+        <button type="button" class="tech" data-tech="manufacturing">
+            <span class="row"><span>Manufacturing</span><span class="level"></span></span><progress></progress>
+        </button>
+    </section>
+
+    <section id="selectionPanel">
+        <h2 id="selectionName"></h2>
+        <div id="selectionInfo" class="dim"></div>
+        <div id="starLevels">
+            <button type="button" class="upgrade" data-field="economy"></button>
+            <button type="button" class="upgrade" data-field="industry"></button>
+            <button type="button" class="upgrade" data-field="science"></button>
+        </div>
+        <div id="fleetControls">
+            <input type="range" id="shipSlider" min="1" aria-label="Ships to send">
+            <button type="button" id="sendShips"></button>
+        </div>
+    </section>
+
+    <section>
+        <h2>Players</h2>
+        <div id="players"></div>
+    </section>
+</aside>
+
 <script src="/javascripts/socket.io.dev.js"></script>
 <script src="/javascripts/game.js"></script>
 </body>
