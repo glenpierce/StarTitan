@@ -14,6 +14,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+/**
+ * Holds all in-memory games. Socket.IO messages, HTTP requests and the game loop arrive on different
+ * threads, so every public method that touches game state is synchronized.
+ */
 @Service
 public class GameEngineService {
 
@@ -22,7 +26,7 @@ public class GameEngineService {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private volatile Integer newestGameId;
 
-    public GameSession createNewGame() {
+    public synchronized GameSession createNewGame() {
         GameSession game = new GameSession();
         game.id = generateRandomId();
         newestGameId = game.id;
@@ -38,11 +42,16 @@ public class GameEngineService {
         return games.stream().map(game -> game.id).toList();
     }
 
-    public List<GameSession> snapshotGames() {
-        return List.copyOf(games);
+    /** Serialized here, under the lock, so callers never read a game while it is changing. */
+    public synchronized String gamesAsJson() {
+        try {
+            return objectMapper.writeValueAsString(games);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Could not serialize games", e);
+        }
     }
 
-    public void addNewPlayer(SocketIOClient socket, Integer gameId, String userName) {
+    public synchronized void addNewPlayer(SocketIOClient socket, Integer gameId, String userName) {
         GameSession game = getGameById(gameId);
         if (game == null) {
             return;
@@ -67,7 +76,7 @@ public class GameEngineService {
         socket.sendEvent("playerAdded", game.id);
     }
 
-    public void removePlayer(String socketId) {
+    public synchronized void removePlayer(String socketId) {
         for (GameSession game : games) {
             for (int i = 0; i < game.players.size(); i++) {
                 if (socketId.equals(game.players.get(i))) {
@@ -81,7 +90,7 @@ public class GameEngineService {
         }
     }
 
-    public void playerAction(String socketId, Integer gameId, String orderJson) {
+    public synchronized void playerAction(String socketId, Integer gameId, String orderJson) {
         GameSession game = getGameById(gameId);
         if (game == null) {
             return;
@@ -95,7 +104,7 @@ public class GameEngineService {
         }
     }
 
-    public String asJsonMap(GameSession game) {
+    public synchronized String asJsonMap(GameSession game) {
         try {
             return objectMapper.writeValueAsString(game.map);
         } catch (JsonProcessingException e) {
@@ -122,7 +131,7 @@ public class GameEngineService {
     }
 
     @Scheduled(fixedDelay = 10_000)
-    public void gameLoop() {
+    public synchronized void gameLoop() {
         for (GameSession game : games) {
             if ("PAUSED".equals(game.state)) {
                 continue;
@@ -308,7 +317,10 @@ public class GameEngineService {
                     incrementEconomy(game, rootOrder.path("id").asText());
                 }
             }
-            case "shipOrder" -> transmitShipOrders(game, rootOrder);
+            case "shipOrder" -> {
+                transmitShipOrders(game, rootOrder);
+                sendStateTo(socketId, game);
+            }
             case "researchTarget" -> {
                 PlayerData player = game.getPlayerById(socketId);
                 if (player != null) {
@@ -318,6 +330,13 @@ public class GameEngineService {
             default -> {
                 // Ignore unknown order types from stale clients.
             }
+        }
+    }
+
+    private void sendStateTo(String socketId, GameSession game) {
+        int index = game.players.indexOf(socketId);
+        if (index > -1) {
+            game.sockets.get(index).sendEvent("state", asJsonMap(game));
         }
     }
 

@@ -33,8 +33,8 @@ public class HomeController {
     }
 
     @GetMapping(value = "/test", produces = MediaType.APPLICATION_JSON_VALUE)
-    public Object test() {
-        return gameEngineService.snapshotGames();
+    public String test() {
+        return gameEngineService.gamesAsJson();
     }
 }
 
