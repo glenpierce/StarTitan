@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>Welcome</title>
+    <link rel="stylesheet" href="/stylesheets/style.css">
+</head>
+<body style="font-family: monospace; padding: 16px;">
+<h2 th:text="'Welcome ' + ${username}">Welcome</h2>
+<div style="display:flex; gap: 8px; margin-bottom: 12px;">
+    <input id="gameName" type="text" placeholder="New game name">
+    <button id="createGame">Create Game</button>
+    <a href="/">Join Game</a>
+</div>
+
+<table border="1" cellpadding="6" cellspacing="0">
+    <thead>
+    <tr>
+        <th>ID</th>
+        <th>Name</th>
+        <th>Creator</th>
+        <th>Status</th>
+    </tr>
+    </thead>
+    <tbody>
+    <tr th:each="game : ${gamesObject}">
+        <td th:text="${game.id}">1</td>
+        <td th:text="${game.name}">name</td>
+        <td th:text="${game.creator}">creator</td>
+        <td th:text="${game.status}">0</td>
+    </tr>
+    </tbody>
+</table>
+<div id="message"></div>
+
+<script>
+    document.getElementById("createGame").onclick = async () => {
+        const payload = { gameName: document.getElementById("gameName").value };
+        const response = await fetch("/welcome", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+
+        if (response.ok) {
+            window.location.reload();
+            return;
+        }
+
+        document.getElementById("message").textContent = "Unable to create game";
+    };
+</script>
+</body>
+</html>
+

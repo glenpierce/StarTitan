@@ -1,0 +1,7 @@
+plugins {
+    // Lets ./gradlew download JDK 21 when it is not installed locally.
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '0.8.0'
+}
+
+rootProject.name = 'startitan'
+

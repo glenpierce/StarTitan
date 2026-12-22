@@ -1,0 +1,8 @@
+.git
+.idea
+node_modules
+build
+.gradle
+target
+*.iml
+

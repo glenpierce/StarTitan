@@ -1,0 +1,42 @@
+services:
+  db:
+    image: mysql:8.4
+    container_name: startitan-db
+    environment:
+      MYSQL_DATABASE: starTitan
+      MYSQL_USER: startitan
+      MYSQL_PASSWORD: startitan
+      MYSQL_ROOT_PASSWORD: rootpass
+    ports:
+      - "3306:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-prootpass"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - mysql-data:/var/lib/mysql
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: startitan-app
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:mysql://db:3306/starTitan?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true
+      DB_USER: startitan
+      DB_PASSWORD: startitan
+      DB_DRIVER: com.mysql.cj.jdbc.Driver
+      SOCKET_HOST: 0.0.0.0
+      SOCKET_PORT: 9092
+      SERVER_PORT: 3000
+    ports:
+      - "3000:3000"
+      - "9092:9092"
+
+volumes:
+  mysql-data:
+
