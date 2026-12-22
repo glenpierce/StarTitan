@@ -1,0 +1,23 @@
+server:
+  port: ${SERVER_PORT:3000}
+  servlet:
+    session:
+      timeout: 24h # a guest keeps their seat in a game only as long as their session
+
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:mysql://db:3306/starTitan?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true}
+    username: ${DB_USER:startitan}
+    password: ${DB_PASSWORD:startitan}
+    driver-class-name: ${DB_DRIVER:com.mysql.cj.jdbc.Driver}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+  thymeleaf:
+    cache: false
+
+startitan:
+  socket:
+    host: ${SOCKET_HOST:0.0.0.0}
+    port: ${SOCKET_PORT:9092}

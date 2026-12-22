@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Create User</title>
+    <link rel="stylesheet" href="/stylesheets/style.css">
+</head>
+<body style="font-family: monospace; padding: 16px;">
+<h2>Create User</h2>
+<div style="display:flex; flex-direction:column; width: 320px; gap: 8px;">
+    <label>Alias <input id="alias" type="text"></label>
+    <label>Email <input id="username" type="text"></label>
+    <label>Password <input id="password" type="password"></label>
+    <button id="createButton">Create User</button>
+    <a href="/login">Back to Login</a>
+</div>
+<div id="message"></div>
+
+<script>
+    document.getElementById("createButton").onclick = async () => {
+        const payload = {
+            alias: document.getElementById("alias").value,
+            username: document.getElementById("username").value,
+            password: document.getElementById("password").value
+        };
+
+        const response = await fetch("/createUser", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+
+        if (!response.ok) {
+            document.getElementById("message").textContent = "User creation failed";
+            return;
+        }
+
+        window.location = "/login";
+    };
+</script>
+</body>
+</html>
+

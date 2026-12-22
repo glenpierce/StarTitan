@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Star Titan</title>
+    <link rel="stylesheet" href="/stylesheets/style.css">
+</head>
+<body style="background-color:black">
+<br>
+<div id="selectionPanel" style="width:100px; position: fixed;"></div>
+<div id="infoPanel" style="position: fixed; bottom: 0; color: white; font-family: monospace; display: none;">
+    <div style="display: flex; padding: 8px;">
+        <div style="padding-right: 4px;">Credits</div>
+        <div id="creditsValue"></div>
+        <div id="creditsPerTurn" style="margin-left: auto;"></div>
+    </div>
+    <div style="display: flex; padding: 8px;" onclick="setResearchTarget('weapons')" class="clickable">
+        <div style="padding-right: 4px;">Weapons</div>
+        <div id="weaponsValue"></div>
+        <progress id="weaponsProgress" max="10"></progress>
+    </div>
+    <div style="display: flex; padding: 8px;" onclick="setResearchTarget('defense')" class="clickable">
+        <div style="padding-right: 4px;">Defense</div>
+        <div id="defenseValue"></div>
+        <progress id="defenseProgress" max="10"></progress>
+    </div>
+    <div style="display: flex; padding: 8px;" onclick="setResearchTarget('manufacturing')" class="clickable">
+        <div style="padding-right: 4px;">Manufacturing</div>
+        <div id="manufacturingValue"></div>
+        <progress id="manufacturingProgress" max="10"></progress>
+    </div>
+</div>
+<div id="playerData" style="color: white; font-family: monospace;"></div>
+<canvas id="domCanvas" width="1100" height="650" style="border:1px solid #000000; padding-top:80px;"></canvas>
+<script src="/javascripts/socket.io.dev.js"></script>
+<script src="/javascripts/game.js"></script>
+</body>
+</html>

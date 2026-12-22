@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Login</title>
+    <link rel="stylesheet" href="/stylesheets/style.css">
+</head>
+<body style="font-family: monospace; padding: 16px;">
+<h2>Login</h2>
+<div style="display:flex; flex-direction:column; width: 320px; gap: 8px;">
+    <label>Email <input id="username" type="text"></label>
+    <label>Password <input id="password" type="password"></label>
+    <button id="loginButton">Login</button>
+    <a href="/createUser">Create User</a>
+</div>
+<div id="message"></div>
+
+<script>
+    document.getElementById("loginButton").onclick = async () => {
+        const payload = {
+            username: document.getElementById("username").value,
+            password: document.getElementById("password").value
+        };
+
+        const response = await fetch("/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+
+        if (!response.ok) {
+            document.getElementById("message").textContent = "Login failed";
+            return;
+        }
+
+        const redirectTo = await response.text();
+        window.location = redirectTo;
+    };
+</script>
+</body>
+</html>
+
