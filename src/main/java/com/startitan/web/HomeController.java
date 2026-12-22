@@ -31,7 +31,9 @@ public class HomeController {
             session.setAttribute("playerKey", "guest:" + UUID.randomUUID());
         }
         String playerKey = (String) session.getAttribute("playerKey");
-        return Map.of("user", user, "token", playerTokenService.issue(new Player(playerKey, user)));
+        String displayName = (String) session.getAttribute("displayName");
+        String name = displayName == null ? user : displayName;
+        return Map.of("user", name, "token", playerTokenService.issue(new Player(playerKey, name)));
     }
 
     @GetMapping(value = "/getGames", produces = MediaType.APPLICATION_JSON_VALUE)

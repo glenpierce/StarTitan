@@ -1,24 +1,38 @@
-let foreground = document.createElement("canvas");
-let foregroundContext = foreground.getContext("2d");
-let background = document.createElement("canvas");
-background.width = 1100;
-background.height = 650;
-let backgroundContext = background.getContext("2d");
+const PLAYER_COLORS = ["#FE8EE9", "#8EB9FE", "#B4FE8E", "#FEE28E", "#FFFFFF"]; // pink, blue, green, yellow, neutral
+const NEUTRAL = 4;
+const TECHS = ["weapons", "defense", "manufacturing"];
 
-let backgroundImage = new Image();
-backgroundImage.src = "./images/starfield.jpg";
+const byId = (id) => document.getElementById(id);
+const canvas = byId("domCanvas");
+const context = canvas.getContext("2d");
 
-let domCanvas = document.getElementById("domCanvas");
-let domContext = domCanvas.getContext("2d");
-domContext.font = "10px Arial";
-domContext.textAlign = "center";
-let map;
-let clickableArea = 20;
 const socket = io("http://" + window.location.hostname + ":9092");
+
+let map;
 let gameId;
 let playerIndex;
 let userName = null;
 let playerToken = null;
+
+let selectedId = null;    // id of the selected star or fleet
+let shipsToSend = null;   // null means every ship at the selected star
+let targeting = false;    // waiting for the player to click a destination
+let hoveredStar = null;
+let nextTurnAt = 0;
+
+// ---------------------------------------------------------------- images
+
+function loadImage(source) {
+    const image = new Image();
+    image.onload = scheduleDraw;
+    image.src = source;
+    return image;
+}
+
+const backgroundImage = loadImage("/images/starfield.jpg");
+const neutralStarImage = loadImage("/images/averstarwhite.png");
+
+// ---------------------------------------------------------------- joining a game
 
 window.onload = async function() {
     const [session, games] = await Promise.all([
@@ -31,524 +45,594 @@ window.onload = async function() {
 };
 
 function showGameSelectDialog(games, message) {
-    document.getElementById("gameSelectDialog")?.remove();
-    let gameSelectDialog = document.createElement("div");
-    gameSelectDialog.id ="gameSelectDialog";
+    byId("gameSelectDialog")?.remove();
+    const dialog = document.createElement("div");
+    dialog.id = "gameSelectDialog";
 
-    if (userName != null) {
-        let nameTag = document.createElement("div");
-        nameTag.textContent = userName;
-        gameSelectDialog.append(nameTag);
-    }
+    const addLine = (text, onClick) => {
+        const line = document.createElement(onClick ? "button" : "div");
+        line.className = "margin";
+        line.style.display = "block";
+        line.textContent = text;
+        if (onClick) {
+            line.addEventListener("click", onClick);
+        }
+        dialog.append(line);
+    };
 
+    addLine(userName);
     if (message != null) {
-        let messageElement = document.createElement("div");
-        messageElement.className = "margin";
-        messageElement.textContent = message;
-        gameSelectDialog.append(messageElement);
+        addLine(message);
     }
-
-    games.forEach((game) => {
-        let gameButton = document.createElement("div");
-        gameButton.className = "clickable margin";
-        gameButton.textContent = game;
-        gameButton.addEventListener("click", function () {
-            selectGame(game);
-            hideModal("gameSelectDialog");
-        });
-        gameSelectDialog.append(gameButton);
-    });
-
-    let createGameButton = document.createElement("div");
-    createGameButton.className = "clickable margin";
-    createGameButton.textContent = "Create new game";
-    createGameButton.addEventListener("click", function () {
+    games.forEach((game) => addLine(game, () => {
+        dialog.remove();
+        joinGame(game);
+    }));
+    addLine("Create new game", () => {
+        dialog.remove();
         socket.emit("createNewGame", playerToken);
-        hideModal("gameSelectDialog");
     });
-    gameSelectDialog.append(createGameButton);
+    addLine("login", () => window.location = "/login");
 
-    let loginButton = document.createElement("div");
-    loginButton.className = "clickable margin";
-    loginButton.textContent = "login";
-    loginButton.addEventListener("click", function () {
-        window.location = "/login";
-    });
-    gameSelectDialog.append(loginButton);
-
-    document.getElementById("playerData").append(gameSelectDialog);
+    byId("playerData").append(dialog);
 }
 
-function hideModal(id) {
-    document.getElementById(id).style.display = "none";
-}
-
-function selectGame(selectedGameId) {
-    socket.emit('playerJoin', {selectedGameId: selectedGameId, token: playerToken});
+function joinGame(id) {
+    socket.emit("playerJoin", {selectedGameId: id, token: playerToken});
 }
 
 // A reconnect gets a new socket id, so rejoin or the server no longer knows this player.
-socket.on('connect', function() {
+socket.on("connect", function() {
     if (gameId != null) {
-        selectGame(gameId);
+        joinGame(gameId);
     }
 });
 
-socket.on('playerAdded', function(joinedGameId, seat) {
+socket.on("playerAdded", function(joinedGameId, seat) {
     gameId = joinedGameId;
     playerIndex = seat;
+    document.body.style.setProperty("--player", PLAYER_COLORS[seat]);
 });
 
-socket.on('joinRejected', async function(reason) {
+socket.on("joinRejected", async function(reason) {
     gameId = null;
+    map = null;
+    clearSelection();
+    byId("sidePanel").hidden = true;
+    byId("mapControls").hidden = true;
     const games = await fetch("/getGames").then((response) => response.json());
     showGameSelectDialog(games, reason);
 });
 
-let selectionPanel = document.getElementById("selectionPanel");
-let infoPanel = document.getElementById("infoPanel");
-
-let avgWhiteStar =  new Image();
-avgWhiteStar.src = "images/averstarwhite.png";
-avgWhiteStar.width = 36;
-avgWhiteStar.height = 24;
-
-domCanvas.addEventListener("click", onClick);
-function onClick(event) {
-    if (map == null) {
-        return;
-    }
-    if (map.MAP == null) {
-        return;
-    }
-    let canvasX = event.offsetX;
-    let canvasY = event.offsetY - 80; // 80 is the top-padding of the canvas
-    while (selectionPanel.hasChildNodes()) {
-        selectionPanel.removeChild(selectionPanel.lastChild);
-    }
-    let selectionCount = 0;
-    for(let i = 0; i < map.MAP.length; i++) {
-        if(map.MAP[i].x < canvasX + clickableArea && map.MAP[i].x > canvasX - clickableArea && map.MAP[i].y < canvasY + clickableArea && map.MAP[i].y > canvasY - clickableArea) {
-            if(map.MAP[i].type == "ship") {
-                selectionCount++;
-                drawShip(map.MAP[i].x, map.MAP[i].y, map.MAP[i].ships, map.MAP[i].destination, map.MAP[i].owner, true, domContext);
-            } else if(map.MAP[i].type == "star"  && map.MAP[i].owner == getThisPlayer().ordinal) {
-                selectionCount = updateSelectionPanel(selectionCount, i);
-            }
-        }
-    }
-    if(selectionCount < 1) {
-        while (selectionPanel.hasChildNodes()) {
-            selectionPanel.removeChild(selectionPanel.lastChild);
-        }
-    }
-}
-
-socket.on('state', function(data) {
+socket.on("state", function(data) {
     map = JSON.parse(data);
-    drawMap();
+    nextTurnAt = performance.now() + map.nextTurnInMillis;
+    byId("sidePanel").hidden = false;
+    byId("mapControls").hidden = false;
+    refresh();
 });
 
-let shipsToSend = 0;
+// ---------------------------------------------------------------- game state helpers
 
-function openSelectShipCount(originStarName) {
-    if(selectionPanel.childElementCount > 2) {
+const me = () => map.PlayerData[playerIndex];
+const stars = () => map.MAP.filter((object) => object.type === "star");
+const findObject = (id) => map.MAP.find((object) => object.id === id);
+const myTotal = (field) => stars()
+    .filter((star) => star.owner === playerIndex)
+    .reduce((sum, star) => sum + star[field], 0);
+
+function turnsBetween(from, to) {
+    return Math.max(1, Math.ceil(Math.hypot(from.x - to.x, from.y - to.y) / map.shipSpeed));
+}
+
+function plural(count, noun) {
+    return count + " " + noun + (count === 1 ? "" : "s");
+}
+
+function ownerName(owner) {
+    if (owner === NEUTRAL) {
+        return "Neutral";
+    }
+    if (owner === playerIndex) {
+        return "Yours";
+    }
+    return map.PlayerData[owner].name ?? "Unclaimed player";
+}
+
+function shipsSelected(star) {
+    return Math.min(shipsToSend ?? star.ships, star.ships);
+}
+
+function sendOrder(order) {
+    socket.emit("playerAction", gameId, JSON.stringify({order: [order]}));
+}
+
+// ---------------------------------------------------------------- selection and orders
+
+function select(object) {
+    selectedId = object.id;
+    shipsToSend = null;
+    targeting = false;
+    refresh();
+}
+
+function clearSelection() {
+    selectedId = null;
+    shipsToSend = null;
+    targeting = false;
+    refresh();
+}
+
+function onMapClick(point) {
+    if (!map) {
         return;
     }
-    let x;
-    let y;
-    let owner;
-    let maxShips;
-    for(let i = 0; i < map.MAP.length; i++) {
-        if(map.MAP[i].type == "star") {
-            if(map.MAP[i].id == originStarName) {
-                x = map.MAP[i].x;
-                y = map.MAP[i].y;
-                owner = map.MAP[i].owner;
-                maxShips = map.MAP[i].ships;
-                break;
-            }
-        }
+    const target = objectAt(point, targeting);
+    if (!targeting) {
+        target ? select(target) : clearSelection();
+        return;
     }
-    let slider = document.createElement("input");
-    slider.type = "range";
-    slider.min = 0;
-    slider.max = maxShips;
-    slider.value = maxShips;
-    shipsToSend = slider.value;
-    document.getElementById("selectedStarShips").innerHTML = shipsToSend;
-    slider.addEventListener('input', (event) => {
-        shipsToSend = event.target.value;
-        document.getElementById("selectedStarShips").innerHTML = shipsToSend;
+    if (!target) {
+        return; // A miss keeps waiting for a destination.
+    }
+    const origin = findObject(selectedId);
+    if (target.id !== origin.id) {
+        sendOrder({
+            type: "shipOrder",
+            origin: origin.id,
+            destination: target.id,
+            numberOfShips: shipsSelected(origin)
+        });
+        shipsToSend = null;
+    }
+    targeting = false;
+    refresh();
+}
+
+document.querySelectorAll(".tech").forEach((button) => button.addEventListener("click", () =>
+    sendOrder({type: "researchTarget", tech: button.dataset.tech})
+));
+
+document.querySelectorAll(".upgrade").forEach((button) => button.addEventListener("click", () =>
+    sendOrder({type: "increment", id: selectedId, [button.dataset.field]: "1"})
+));
+
+byId("shipSlider").addEventListener("input", (event) => {
+    const count = Number(event.target.value);
+    shipsToSend = count === Number(event.target.max) ? null : count;
+    refresh();
+});
+
+byId("sendShips").addEventListener("click", () => {
+    targeting = !targeting;
+    refresh();
+});
+
+// ---------------------------------------------------------------- side panel
+
+function refresh() {
+    if (map) {
+        const selected = findObject(selectedId);
+        if (!selected) {
+            selectedId = null; // The fleet arrived.
+        }
+        if (!selected || selected.owner !== playerIndex || selected.type !== "star" || selected.ships < 1) {
+            targeting = false;
+        }
+        drawEmpire();
+        drawSelection(selected);
+        drawPlayers();
+    }
+    canvas.classList.toggle("targeting", targeting);
+    drawHint();
+    scheduleDraw();
+}
+
+function drawEmpire() {
+    byId("creditsValue").textContent = me().credits;
+    byId("creditsPerTurn").textContent = "+" + myTotal("economy") + "/turn";
+    byId("sciencePerTurn").textContent = "+" + myTotal("science") + "/turn";
+    TECHS.forEach((tech) => {
+        const button = document.querySelector(`.tech[data-tech=${tech}]`);
+        const active = me().researchTarget === tech;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", active);
+        button.querySelector(".level").textContent = (active ? "researching · " : "") + me()[tech];
+        const progress = button.querySelector("progress");
+        progress.max = me()[tech] * 10;
+        progress.value = me()[tech + "Progress"];
     });
-    selectionPanel.append(slider);
 }
 
-function openTransmitShipOrders(originStarName) {
-    if (map == null) {
+function drawSelection(selected) {
+    const star = selected?.type === "star" ? selected : null;
+    const mine = star?.owner === playerIndex;
+    byId("starLevels").hidden = !star;
+    byId("fleetControls").hidden = !mine || star.ships < 1;
+
+    if (!selected) {
+        byId("selectionName").textContent = "Nothing selected";
+        byId("selectionInfo").textContent = "Click a star or fleet on the map.";
         return;
     }
-    if (map.MAP == null) {
+    if (!star) {
+        const destination = findObject(selected.destination);
+        byId("selectionName").textContent = "Fleet to " + destination.id;
+        byId("selectionInfo").textContent = ownerName(selected.owner) + " · " + plural(selected.ships, "ship")
+            + " · arrives in " + plural(turnsBetween(selected, destination), "turn");
         return;
     }
-    let x = 0;
-    let y = 0;
-    let owner;
-    let maxShips;
-    for(let i = 0; i < map.MAP.length; i++) {
-        if(map.MAP[i].type == "star") {
-            if(map.MAP[i].id == originStarName) {
-                x = map.MAP[i].x;
-                y = map.MAP[i].y;
-                owner = map.MAP[i].owner;
-                maxShips = map.MAP[i].ships;
-                break;
-            }
-        }
-    }
-    domCanvas.onmousemove = onMouseMove;
-    function onMouseMove(mouseEvent) {
-        for(let i = 0; i < map.MAP.length; i++) {
-            if(map.MAP[i].type == "star") {
-                if(Math.abs(map.MAP[i].x - mouseEvent.offsetX) < 20 && Math.abs(map.MAP[i].y - mouseEvent.offsetY + 80) < 20) {
-                    drawMap();
-                    domContext.strokeStyle = getPlayerColor(parseInt(owner, 10));
-                    domContext.setLineDash([2, 2]);
-                    domContext.lineWidth = 1;
-                    domContext.beginPath();
-                    domContext.moveTo(x, y);
-                    domContext.lineTo(map.MAP[i].x, map.MAP[i].y);
-                    domContext.stroke();
-                }
-            }
-        }
-    }
 
-    domCanvas.onclick = onClickForDestination;
-    function onClickForDestination(event) {
-        let destinationStarName = "";
-        let numberOfShips = shipsToSend;
-        shipsToSend = 0;
-
-        let canvasX = event.offsetX;
-        let canvasY = event.offsetY - 80;
-        for(let i = 0; i < map.MAP.length; i++) {
-            if (map.MAP[i].x < canvasX + clickableArea && map.MAP[i].x > canvasX - clickableArea && map.MAP[i].y < canvasY + clickableArea && map.MAP[i].y > canvasY - clickableArea) {
-                if (map.MAP[i].type == "star") {
-                    destinationStarName = map.MAP[i].id;
-                    break;
-                }
-            }
-        }
-        if(destinationStarName != "" && numberOfShips > 0) {
-            transmitShipOrders(originStarName, x, y, destinationStarName, numberOfShips, owner);
-        }
-        domCanvas.onclick = null;
-        domCanvas.onmousemove = null;
-    }
-}
-
-function transmitShipOrders(originStarName, x, y, destinationStarName, numberOfShips, owner) {
-    let order = {order: []};
-    order.order.push({
-        origin: originStarName,
-        x: x,
-        y: y,
-        type: "shipOrder",
-        destination: destinationStarName,
-        numberOfShips: numberOfShips,
-        owner: owner
+    byId("selectionName").textContent = star.id;
+    byId("selectionInfo").textContent = ownerName(star.owner) + " · " + plural(star.ships, "ship")
+        + (mine ? " (+" + star.industry * me().manufacturing + "/turn)" : "");
+    document.querySelectorAll(".upgrade").forEach((button) => {
+        const field = button.dataset.field;
+        const level = star[field];
+        const label = field[0].toUpperCase() + field.slice(1) + " " + level;
+        // An upgrade costs as many credits as the current level.
+        button.textContent = mine ? label + " → " + (level + 1) + " · " + (level ? plural(level, "credit") : "free") : label;
+        button.disabled = !mine || me().credits < level;
     });
-    socket.emit('playerAction', gameId, JSON.stringify(order));
+    if (mine && star.ships > 0) {
+        const slider = byId("shipSlider");
+        slider.max = star.ships;
+        slider.value = shipsSelected(star);
+        byId("sendShips").textContent = targeting ? "Cancel" : "Send " + plural(shipsSelected(star), "ship") + "…";
+    }
 }
 
-function updateSelectionPanel(selectionCount, i) {
-    selectionCount++;
-    let selectedStarName = document.createElement('input');
-    selectedStarName.disabled = true;
-    selectedStarName.type = "text";
-    selectedStarName.value = map.MAP[i].id;
-    let selectedStarEconomyContainer = document.createElement('div');
-    let selectedStarEconomy = document.createElement('button');
-    selectedStarEconomy.type = "button";
-    selectedStarEconomy.innerHTML = map.MAP[i].economy;
-    let selectedStarEconomyTitle = document.createElement('div');
-    selectedStarEconomyTitle.innerHTML = "Economy";
-    selectedStarEconomyContainer.appendChild(selectedStarEconomyTitle);
-    selectedStarEconomyContainer.appendChild(selectedStarEconomy);
-    let selectedStarIndustryContainer = document.createElement('div');
-    let selectedStarIndustry = document.createElement('button');
-    selectedStarIndustry.type = "button";
-    selectedStarIndustry.innerHTML = map.MAP[i].industry;
-    let selectedStarIndustryTitle = document.createElement('div');
-    selectedStarIndustryTitle.innerHTML = "Industry";
-    selectedStarIndustryContainer.appendChild(selectedStarIndustryTitle);
-    selectedStarIndustryContainer.appendChild(selectedStarIndustry);
-    let selectedStarScienceContainer = document.createElement('div');
-    let selectedStarScience = document.createElement('button');
-    selectedStarScience.type = "button";
-    selectedStarScience.innerHTML = map.MAP[i].science;
-    let selectedStarScienceTitle = document.createElement('div');
-    selectedStarScienceTitle.innerHTML = "Science";
-    selectedStarScienceContainer.appendChild(selectedStarScienceTitle);
-    selectedStarScienceContainer.appendChild(selectedStarScience);
-    let selectedStarShips = document.createElement('button');
-    selectedStarShips.id = "selectedStarShips";
-    selectedStarShips.type = "button";
-    selectedStarShips.innerHTML = map.MAP[i].ships;
-
-    let selectedStar = document.createElement('div');
-    selectedStar.style.display = "flex";
-    selectionPanel.appendChild(selectedStarName);
-    selectedStar.appendChild(selectedStarEconomyContainer);
-    selectedStar.appendChild(selectedStarIndustryContainer);
-    selectedStar.appendChild(selectedStarScienceContainer);
-    selectedStar.appendChild(selectedStarShips);
-    selectionPanel.appendChild(selectedStar);
-    selectedStarName.setAttribute("style", "width:94px");
-
-    selectedStarIndustry.addEventListener("click", function () {
-        incrementIndustry(selectedStarName.value, selectedStarIndustry)
-    });
-    selectedStarScience.addEventListener("click", function () {
-        incrementScience(selectedStarName.value, selectedStarScience)
-    });
-    selectedStarEconomy.addEventListener("click", function () {
-        incrementEconomy(selectedStarName.value, selectedStarEconomy)
-        getThisPlayer().creditsPerTurn++;
-        document.getElementById("creditsPerTurn").innerText = " Credit per turn: " + getThisPlayer().creditsPerTurn;
-    });
-
-    selectedStarShips.addEventListener("click", function () {
-        openSelectShipCount(selectedStarName.value)
-    });
-    selectedStarShips.addEventListener("click", function () {
-        openTransmitShipOrders(selectedStarName.value)
-    });
-    return selectionCount;
+function drawPlayers() {
+    byId("players").replaceChildren(...map.PlayerData.slice(0, NEUTRAL).map((player, seat) => {
+        const line = document.createElement("div");
+        line.className = "row player" + (player.connected ? "" : " away");
+        line.style.color = PLAYER_COLORS[seat];
+        const name = document.createElement("span");
+        name.textContent = player.name == null ? "Open seat"
+            : player.name + (seat === playerIndex ? " (you)" : player.connected ? "" : " (away)");
+        const count = document.createElement("span");
+        count.textContent = plural(stars().filter((star) => star.owner === seat).length, "star");
+        line.append(name, count);
+        return line;
+    }));
 }
 
-function incrementIndustry(starName, selectedStarIndustry) {
-    if (map == null) {
+function drawHint() {
+    const hint = byId("mapHint");
+    hint.hidden = !targeting;
+    if (targeting) {
+        const origin = findObject(selectedId);
+        hint.textContent = "Sending " + plural(shipsSelected(origin), "ship") + " from " + origin.id + ". "
+            + (hoveredStar && hoveredStar.id !== origin.id
+                ? hoveredStar.id + ": " + plural(turnsBetween(origin, hoveredStar), "turn")
+                : "Click a destination, or press Esc to cancel.");
+    }
+}
+
+setInterval(() => {
+    if (!map) {
         return;
     }
-    if (map.MAP == null) {
-        return;
-    }
-    for(let i = 0; i < map.MAP.length; i++) {
-        if(map.MAP[i].id == starName) {
-            let owner = parseInt(map.MAP[i].owner);
-            if(map.PlayerData[owner].credits >= map.MAP[i].industry) {
-                map.PlayerData[owner].credits -= map.MAP[i].industry;
-                map.MAP[i].industry += 1;
-                selectedStarIndustry.innerHTML = map.MAP[i].industry;
-                let order = {order: []};
-                order.order.push({
-                id: starName,
-                    type: "increment",
-                    science: "0",
-                    industry: "1",
-                    economy: "0",
-                });
-                socket.emit('playerAction', gameId, JSON.stringify(order));
-            }
-            break;
+    const left = Math.max(0, nextTurnAt - performance.now());
+    byId("turnCountdown").textContent = socket.connected ? Math.ceil(left / 1000) + "s" : "reconnecting…";
+    byId("turnProgress").value = 1 - left / map.turnMillis;
+}, 200);
+
+// ---------------------------------------------------------------- camera
+
+// Map coordinates come from the server and never change; the camera decides where they land on screen.
+const WORLD = {width: 1010, height: 610};
+const EDGE = 60;      // screen pixels kept free around the map
+const MAX_ZOOM = 6;   // relative to the whole map fitting the window
+const NAMES_FROM_SCALE = 0.6; // zoomed out further than this, star names would overlap
+const camera = {x: WORLD.width / 2, y: WORLD.height / 2, zoom: 1};
+let view = {width: 0, height: 0};
+
+function scale() {
+    const fit = Math.min((view.width - 2 * EDGE) / WORLD.width, (view.height - 2 * EDGE) / WORLD.height);
+    return Math.max(fit, 0.1) * camera.zoom;
+}
+
+function toScreen(point) {
+    return {
+        x: (point.x - camera.x) * scale() + view.width / 2,
+        y: (point.y - camera.y) * scale() + view.height / 2
+    };
+}
+
+function toWorld(point) {
+    return {
+        x: (point.x - view.width / 2) / scale() + camera.x,
+        y: (point.y - view.height / 2) / scale() + camera.y
+    };
+}
+
+function clampAxis(center, viewSize, worldSize) {
+    const reach = (viewSize / 2 - EDGE) / scale();
+    return reach * 2 >= worldSize ? worldSize / 2 : Math.min(Math.max(center, reach), worldSize - reach);
+}
+
+function moveCamera(x, y) {
+    camera.x = clampAxis(x, view.width, WORLD.width);
+    camera.y = clampAxis(y, view.height, WORLD.height);
+    scheduleDraw();
+}
+
+function pan(dx, dy) {
+    moveCamera(camera.x - dx / scale(), camera.y - dy / scale());
+}
+
+/** Zooms so that whatever is under the given screen point stays there. */
+function zoomBy(factor, point = {x: view.width / 2, y: view.height / 2}) {
+    const anchor = toWorld(point);
+    camera.zoom = Math.min(Math.max(camera.zoom * factor, 1), MAX_ZOOM);
+    moveCamera(
+        anchor.x - (point.x - view.width / 2) / scale(),
+        anchor.y - (point.y - view.height / 2) / scale()
+    );
+}
+
+function showWholeMap() {
+    camera.zoom = 1;
+    moveCamera(WORLD.width / 2, WORLD.height / 2);
+}
+
+new ResizeObserver(() => {
+    view = {width: canvas.clientWidth, height: canvas.clientHeight};
+    canvas.width = Math.round(view.width * devicePixelRatio);
+    canvas.height = Math.round(view.height * devicePixelRatio);
+    moveCamera(camera.x, camera.y);
+    draw(); // Resizing blanks the canvas, so do not wait for the next frame.
+}).observe(canvas);
+
+// ---------------------------------------------------------------- map input
+
+const DRAG_THRESHOLD = 5;
+const CLICK_RADIUS = 22;
+const pointers = new Map(); // pointers currently pressed on the map
+let pressedAt = null;
+let dragged = false;
+
+const eventPoint = (event) => ({x: event.offsetX, y: event.offsetY});
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+function objectAt(point, starsOnly) {
+    let closest = null;
+    let closestDistance = CLICK_RADIUS;
+    for (const object of map.MAP) {
+        const away = distance(toScreen(object), point);
+        // Stars win ties, so a fleet that just launched does not hide its star.
+        if ((object.type === "star" ? away <= closestDistance : !starsOnly && away < closestDistance)) {
+            closest = object;
+            closestDistance = away;
         }
     }
-    drawMap();
+    return closest;
 }
 
-function incrementScience(starName, selectedStarScience) {
-    if (map == null) {
+canvas.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) {
         return;
     }
-    if (map.MAP == null) {
-        return;
-    }
-    for(let i = 0; i < map.MAP.length; i++) {
-        if(map.MAP[i].id == starName) {
-            let owner = parseInt(map.MAP[i].owner);
-            if(map.PlayerData[owner].credits >= map.MAP[i].science) {
-                map.PlayerData[owner].credits -= map.MAP[i].science;
-                map.MAP[i].science += 1;
-                selectedStarScience.innerHTML = map.MAP[i].science;
-                let order = {order: []};
-                order.order.push({
-                    id: starName,
-                    type: "increment",
-                    science: "1",
-                    industry: "0",
-                    economy: "0"
-                });
-                socket.emit('playerAction', gameId, JSON.stringify(order));
-            }
-            break;
-        }
-    }
-    drawMap();
-}
-
-function incrementEconomy(starName, selectedStarEconomy) {
-    if (map == null) {
-        return;
-    }
-    if (map.MAP == null) {
-        return;
-    }
-    for(let i = 0; i < map.MAP.length; i++) {
-        if(map.MAP[i].id == starName) {
-            let owner = parseInt(map.MAP[i].owner);
-            if(map.PlayerData[owner].credits >= map.MAP[i].economy) {
-                map.PlayerData[owner].credits -= map.MAP[i].economy;
-                map.MAP[i].economy += 1;
-                selectedStarEconomy.innerHTML = map.MAP[i].economy;
-                let order = {order: []};
-                order.order.push({
-                    id: starName,
-                    type: "increment",
-                    science: "0",
-                    industry: "0",
-                    economy: "1"
-                });
-                socket.emit('playerAction', gameId, JSON.stringify(order));
-            }
-            break;
-        }
-    }
-    drawMap();
-}
-
-function setResearchTarget(tech) {
-    let order = {order: []};
-    order.order.push({
-        player: getThisPlayer().id,
-        type: "researchTarget",
-        tech: tech
-    });
-    socket.emit('playerAction', gameId, JSON.stringify(order));
-}
-
-function drawMap() {
-    if (map == null) {
-        return;
-    }
-    if (map.MAP == null) {
-        return;
-    }
-    clearMap(domCanvas, domContext);
-    backgroundContext.drawImage(backgroundImage, 0, 0, backgroundImage.width, backgroundImage.height, 0, 0, 1100, 650);
-    domContext.drawImage(background, 0, 0, 1100, 650);
-
-    document.getElementById("creditsValue").innerText = getThisPlayer().credits;
-    document.getElementById("creditsPerTurn").innerText = " Credit per turn: " + getThisPlayer().creditsPerTurn;
-    document.getElementById("weaponsValue").innerText = getThisPlayer().weapons;
-    document.getElementById("weaponsProgress").value = getThisPlayer().weaponsProgress ? getThisPlayer().weaponsProgress : 0;
-    document.getElementById("weaponsProgress").max = getThisPlayer().weapons * 10;
-    document.getElementById("defenseValue").innerText = getThisPlayer().defense;
-    document.getElementById("defenseProgress").value = getThisPlayer().defenseProgress ? getThisPlayer().defenseProgress : 0;
-    document.getElementById("defenseProgress").max = getThisPlayer().defense * 10;
-    // document.getElementById("terraformingValue").innerText = getThisPlayer().terraforming;
-    document.getElementById("manufacturingValue").innerText = getThisPlayer().manufacturing;
-    document.getElementById("manufacturingProgress").value = getThisPlayer().manufacturingProgress ? getThisPlayer().manufacturingProgress : 0;
-    document.getElementById("manufacturingProgress").max = getThisPlayer().manufacturing * 10;
-    // document.getElementById("rangeValue").innerText = getThisPlayer().range;
-    // document.getElementById("scanningValue").innerText = getThisPlayer().scanning;
-
-    infoPanel.style.display = "block";
-    infoPanel.style.color = getPlayerColor(getThisPlayer().ordinal);
-    // while (infoPanel.hasChildNodes()) {
-    //     infoPanel.removeChild(infoPanel.lastChild);
-    // }
-    //     let playerInfo = document.createElement('div');
-    //     playerInfo.innerHTML="player: " + i + ":" + map.PlayerData[i].credits + " weapons: " + map.PlayerData[i].weapons + " defense: " + map.PlayerData[i].defense + " terraforming: " + map.PlayerData[i].terraforming + " manufacturing: " + map.PlayerData[i].manufacturing + " range: " + map.PlayerData[i].range;
-    //     infoPanel.appendChild(playerInfo);
-    // }
-    for(let i = 0; i < map.MAP.length; i++) {
-        if(map.MAP[i].type == "star") {
-            drawStar(map.MAP[i].x, map.MAP[i].y, map.MAP[i].id, map.MAP[i].science, map.MAP[i].industry, map.MAP[i].economy, map.MAP[i].ships, map.MAP[i].owner, domContext);
-        }
-        if(map.MAP[i].type == "ship") {
-            drawShip(map.MAP[i].x, map.MAP[i].y, map.MAP[i].ships, map.MAP[i].destination, map.MAP[i].owner, false, domContext);
-        }
-    }
-}
-
-function drawStar(x, y, name, science, industry, economy, ships, owner, ctx) {
-    ctx.fillStyle="#FFFFFF";
-    x = parseInt(x, 10);
-    y = parseInt(y, 10);
-    owner = parseInt(owner, 10);
-    ctx.fillText(name, x, y + 15);
-    ships = parseInt(ships,10);
-    if(ships > 0) {
-        ctx.fillText(ships, x, y + 23);
-    }
-    if(owner == 4) {
-        ctx.drawImage(avgWhiteStar, x - 18, y - 12);
+    canvas.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId, eventPoint(event));
+    if (pointers.size === 1) {
+        pressedAt = eventPoint(event);
+        dragged = false;
     } else {
-        ctx.fillText(economy, x - 7, y - 12);
-        ctx.fillText(industry, x, y - 12);
-        ctx.fillText(science, x + 7, y - 12);
-        ctx.beginPath();
-        ctx.arc(x, y, 8, 0, 2 * Math.PI);
-        let gradient = ctx.createRadialGradient(x, y, 2, x, y, 8);
-        gradient.addColorStop(0, getPlayerColor(parseInt(owner, 10)));
+        dragged = true; // A pinch is never a click.
+    }
+});
+
+canvas.addEventListener("pointermove", (event) => {
+    if (!map) {
+        return;
+    }
+    const point = eventPoint(event);
+    const previous = pointers.get(event.pointerId);
+    if (!previous) {
+        hover(point);
+        return;
+    }
+
+    if (pointers.size === 2) {
+        const other = [...pointers].find(([id]) => id !== event.pointerId)[1];
+        zoomBy(distance(point, other) / Math.max(distance(previous, other), 1), other);
+    } else if (dragged || distance(point, pressedAt) > DRAG_THRESHOLD) {
+        // The first step covers the distance held back by the threshold.
+        const from = dragged ? previous : pressedAt;
+        dragged = true;
+        canvas.classList.add("dragging");
+        pan(point.x - from.x, point.y - from.y);
+    }
+    pointers.set(event.pointerId, point);
+});
+
+function releasePointer(event) {
+    if (!pointers.delete(event.pointerId) || pointers.size > 0) {
+        return;
+    }
+    canvas.classList.remove("dragging");
+    if (event.type === "pointerup" && !dragged) {
+        onMapClick(eventPoint(event));
+    }
+}
+canvas.addEventListener("pointerup", releasePointer);
+canvas.addEventListener("pointercancel", releasePointer);
+
+function hover(point) {
+    const target = objectAt(point, targeting);
+    canvas.classList.toggle("overStar", target != null);
+    const star = target?.type === "star" ? target : null;
+    if (star?.id !== hoveredStar?.id) {
+        hoveredStar = star;
+        drawHint();
+        scheduleDraw();
+    }
+}
+
+canvas.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    if (!map) {
+        return;
+    }
+    const pixels = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaY;
+    // Browsers report a trackpad pinch as ctrl + wheel, with much smaller steps.
+    zoomBy(Math.exp(-pixels * (event.ctrlKey ? 0.01 : 0.002)), eventPoint(event));
+}, {passive: false});
+
+window.addEventListener("keydown", (event) => {
+    if (!map || event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+    }
+    if (event.key === "Escape") {
+        targeting ? targeting = false : clearSelection();
+        refresh();
+        return;
+    }
+    if (event.target instanceof HTMLInputElement) {
+        return; // The ship slider uses the arrow keys itself.
+    }
+    const step = 80;
+    const actions = {
+        "+": () => zoomBy(1.4), "=": () => zoomBy(1.4), "-": () => zoomBy(1 / 1.4), "0": showWholeMap,
+        ArrowLeft: () => pan(step, 0), ArrowRight: () => pan(-step, 0),
+        ArrowUp: () => pan(0, step), ArrowDown: () => pan(0, -step)
+    };
+    if (actions[event.key]) {
+        event.preventDefault();
+        actions[event.key]();
+    }
+});
+
+byId("zoomIn").addEventListener("click", () => zoomBy(1.4));
+byId("zoomOut").addEventListener("click", () => zoomBy(1 / 1.4));
+byId("zoomFit").addEventListener("click", showWholeMap);
+
+// ---------------------------------------------------------------- drawing the map
+
+let drawScheduled = false;
+
+function scheduleDraw() {
+    if (!drawScheduled) {
+        drawScheduled = true;
+        requestAnimationFrame(() => {
+            drawScheduled = false;
+            draw();
+        });
+    }
+}
+
+function draw() {
+    context.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    context.clearRect(0, 0, view.width, view.height);
+    if (!map) {
+        return;
+    }
+    drawBackground();
+    context.textAlign = "center";
+    context.font = "12px monospace";
+
+    const fleets = map.MAP.filter((object) => object.type === "ship");
+    fleets.forEach((fleet) => drawRoute(fleet, findObject(fleet.destination), fleet.owner, fleet.id === selectedId));
+    if (targeting && hoveredStar && hoveredStar.id !== selectedId) {
+        drawRoute(findObject(selectedId), hoveredStar, playerIndex, true);
+    }
+    stars().forEach(drawStar);
+    fleets.forEach(drawFleet);
+}
+
+/** The starfield always covers the window, and moves less than the stars to give some depth. */
+function drawBackground() {
+    if (!backgroundImage.complete || !backgroundImage.naturalWidth) {
+        return;
+    }
+    const cover = Math.max(view.width / backgroundImage.width, view.height / backgroundImage.height)
+        * (1 + (camera.zoom - 1) * 0.1);
+    const width = backgroundImage.width * cover;
+    const height = backgroundImage.height * cover;
+    context.drawImage(
+        backgroundImage,
+        (view.width - width) * camera.x / WORLD.width,
+        (view.height - height) * camera.y / WORLD.height,
+        width, height
+    );
+}
+
+/** Symbols grow more slowly than the map, so zooming in spreads crowded stars apart. */
+function symbolScale() {
+    return Math.sqrt(camera.zoom);
+}
+
+function drawStar(star) {
+    const {x, y} = toScreen(star);
+    const radius = 8 * symbolScale();
+
+    if (star.owner === NEUTRAL) {
+        context.drawImage(neutralStarImage, x - radius * 2.25, y - radius * 1.5, radius * 4.5, radius * 3);
+    } else {
+        const gradient = context.createRadialGradient(x, y, radius / 4, x, y, radius);
+        gradient.addColorStop(0, PLAYER_COLORS[star.owner]);
         gradient.addColorStop(1, "black");
-        ctx.fillStyle = gradient;
-        ctx.fill();
+        context.fillStyle = gradient;
+        context.beginPath();
+        context.arc(x, y, radius, 0, 2 * Math.PI);
+        context.fill();
+    }
+
+    const highlighted = star.id === selectedId || star.id === hoveredStar?.id;
+    if (highlighted) {
+        context.strokeStyle = star.id === selectedId ? PLAYER_COLORS[playerIndex] : "#888888";
+        context.lineWidth = 1;
+        context.setLineDash([]);
+        context.beginPath();
+        context.arc(x, y, radius + 5, 0, 2 * Math.PI);
+        context.stroke();
+    }
+
+    context.fillStyle = "#FFFFFF";
+    if (scale() >= NAMES_FROM_SCALE || star.owner === playerIndex || highlighted) {
+        context.fillText(star.id, x, y + radius + 13);
+    }
+    if (star.ships > 0) {
+        context.fillText(star.ships, x, y + radius + 26);
+    }
+    if (star.owner !== NEUTRAL) {
+        context.fillText(star.economy + " " + star.industry + " " + star.science, x, y - radius - 8);
     }
 }
 
-function drawShip(x, y, ships, destination, owner, isSelected, ctx) {
-    ctx.fillStyle="#FFFFFF";
-    x = parseInt(x, 10);
-    y = parseInt(y, 10);
-    ctx.fillText(ships, x, y + 20);
-    ctx.beginPath();
-    ctx.moveTo(x,y);
-    ctx.lineTo(x-4,y-3);
-    ctx.lineTo(x-4,y+3);
-    ctx.fill();
-    for(let i = 0; i < map.MAP.length; i++) {
-        if(map.MAP[i].type=="star") {
-            if(map.MAP[i].id == destination) {
-                ctx.strokeStyle=getPlayerColor(parseInt(owner, 10));
-                if(isSelected) {
-                    ctx.setLineDash([]);
-                    ctx.lineWidth=2;
-                } else {
-                    ctx.setLineDash([2, 2]);
-                    ctx.lineWidth=1;
-                }
-                ctx.beginPath();
-                ctx.moveTo(x,y);
-                ctx.lineTo(map.MAP[i].x, map.MAP[i].y);
-                ctx.stroke();
-            }
-        }
-    }
+function drawRoute(from, to, owner, highlighted) {
+    const start = toScreen(from);
+    const end = toScreen(to);
+    context.strokeStyle = PLAYER_COLORS[owner];
+    context.lineWidth = highlighted ? 2 : 1;
+    context.setLineDash(highlighted ? [] : [2, 4]);
+    context.beginPath();
+    context.moveTo(start.x, start.y);
+    context.lineTo(end.x, end.y);
+    context.stroke();
 }
 
-function clearMap(canvas, ctx) {
-    ctx.clearRect(0,0,canvas.width,canvas.height);
-}
-
-function getPlayerColor(player) {
-    switch(player) {
-        case 0:
-            return "#FE8EE9"; //pink
-        case 1:
-            return "#8EB9FE"; //blue
-        case 2:
-            return "#B4FE8E"; //green
-        case 3:
-            return "#FEE28E"; //yellow
-        case 4:
-            return "#FFFFFF";
-    }
-}
-
-function getThisPlayer() {
-    map.PlayerData[playerIndex].ordinal = playerIndex;
-    return map.PlayerData[playerIndex];
+function drawFleet(fleet) {
+    const {x, y} = toScreen(fleet);
+    const destination = findObject(fleet.destination);
+    const size = 6 * symbolScale();
+    context.save();
+    context.translate(x, y);
+    context.rotate(Math.atan2(destination.y - fleet.y, destination.x - fleet.x));
+    context.fillStyle = PLAYER_COLORS[fleet.owner];
+    context.strokeStyle = fleet.id === selectedId ? "#FFFFFF" : "#000000";
+    context.lineWidth = 1;
+    context.setLineDash([]);
+    context.beginPath();
+    context.moveTo(size, 0);
+    context.lineTo(-size, -size * 0.7);
+    context.lineTo(-size, size * 0.7);
+    context.closePath();
+    context.fill();
+    context.stroke();
+    context.restore();
+    context.fillStyle = "#FFFFFF";
+    context.fillText(fleet.ships, x + size + 8, y - size);
 }

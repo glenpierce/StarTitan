@@ -21,6 +21,15 @@ class AuthServiceTest {
     }
 
     @Test
+    void displayNameNeverExposesTheEmailAddress() {
+        authService.createUser("carol@example.com", "secret", "Carol");
+        authService.createUser("dave@example.com", "secret", "");
+
+        assertThat(authService.displayName("carol@example.com")).isEqualTo("Carol");
+        assertThat(authService.displayName("dave@example.com")).isEqualTo("dave");
+    }
+
+    @Test
     void createUserDoesNotOverwriteExistingAccount() {
         assertThat(authService.createUser("bob@example.com", "original", "Bob")).isTrue();
         assertThat(authService.createUser("bob@example.com", "hijacked", "Mallory")).isFalse();

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
@@ -28,10 +29,12 @@ class GameEngineServiceTest {
         var game = engine.createNewGame();
         engine.addNewPlayer(alice, game.id, guest("alice"));
 
+        verify(alice).sendEvent(eq("state"), any(Object[].class));
+
         engine.gameLoop();
 
         assertThat(game.map.getPlayerData().get(0).credits).isEqualTo(1);
-        verify(alice).sendEvent(eq("state"), any(Object[].class));
+        verify(alice, times(2)).sendEvent(eq("state"), any(Object[].class));
     }
 
     @Test
@@ -74,7 +77,7 @@ class GameEngineServiceTest {
 
         order(alice, game, shipOrder(home(game, 0), "Orion", 0));
 
-        verify(alice).sendEvent(eq("state"), any(Object[].class));
+        verify(alice, times(2)).sendEvent(eq("state"), any(Object[].class));
     }
 
     @Test
@@ -227,6 +230,39 @@ class GameEngineServiceTest {
         String socketId = alice.getSessionId().toString();
         assertThat(engine.asJsonMap(game)).doesNotContain(socketId);
         assertThat(engine.gamesAsJson()).doesNotContain(socketId).doesNotContain("guest:alice");
+    }
+
+    @Test
+    void everyoneSeesWhoIsPlayingAsSoonAsPlayersComeAndGo() {
+        SocketIOClient alice = client();
+        SocketIOClient bob = client();
+        var game = engine.createNewGame();
+        engine.addNewPlayer(alice, game.id, guest("alice"));
+        engine.addNewPlayer(bob, game.id, guest("bob"));
+
+        var players = game.map.getPlayerData();
+        assertThat(players.get(1).name).isEqualTo("bob");
+        assertThat(players.get(1).connected).isTrue();
+        assertThat(players.get(2).name).isNull();
+
+        engine.removePlayer(bob.getSessionId().toString());
+        assertThat(players.get(1).connected).isFalse();
+        verify(alice, times(3)).sendEvent(eq("state"), any(Object[].class));
+    }
+
+    @Test
+    void starsAreNeverCrowded() {
+        for (int round = 0; round < 50; round++) {
+            var stars = engine.createNewGame().map.getMAP();
+            assertThat(stars).hasSize(41);
+            for (int i = 0; i < stars.size(); i++) {
+                for (int j = i + 1; j < stars.size(); j++) {
+                    MapObject a = stars.get(i);
+                    MapObject b = stars.get(j);
+                    assertThat(Math.hypot(a.x - b.x, a.y - b.y)).isGreaterThanOrEqualTo(55);
+                }
+            }
+        }
     }
 
     private static Player guest(String name) {

@@ -1,0 +1,136 @@
+body.game {
+  display: flex;
+  height: 100vh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  font: 14px monospace;
+  --player: #FFFFFF;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+#mapArea {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+#domCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+
+#domCanvas.overStar { cursor: pointer; }
+#domCanvas.targeting { cursor: crosshair; }
+#domCanvas.dragging { cursor: grabbing; }
+
+#mapHint {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 90%;
+  padding: 8px 16px;
+  border: 1px solid var(--player);
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}
+
+#mapControls {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  display: flex;
+  gap: 4px;
+}
+
+#playerData {
+  position: absolute;
+  top: 40px;
+  left: 40px;
+}
+
+#sidePanel {
+  width: 280px;
+  box-sizing: border-box;
+  padding: 0 16px;
+  overflow-y: auto;
+  border-left: 1px solid #333;
+  background: #08080c;
+}
+
+#sidePanel section {
+  padding: 14px 0;
+  border-bottom: 1px solid #222;
+}
+
+#sidePanel h2 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: var(--player);
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+}
+
+.dim {
+  color: #9a9aa5;
+  font-weight: normal;
+}
+
+#sidePanel progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: 6px 0;
+  accent-color: var(--player);
+}
+
+body.game button {
+  margin: 0;
+  padding: 6px 10px;
+  font: inherit;
+  color: white;
+  background: #15151d;
+  border: 1px solid #444;
+}
+
+body.game button:hover:enabled { border-color: var(--player); }
+body.game button:focus-visible { outline: 2px solid var(--player); }
+body.game button:disabled { color: #777; cursor: default; }
+
+#sidePanel button {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  text-align: left;
+}
+
+#sidePanel button.active { border-color: var(--player); }
+
+#sidePanel #sendShips { text-align: center; }
+
+#shipSlider {
+  width: 100%;
+  margin: 12px 0 4px;
+  accent-color: var(--player);
+}
+
+.player { padding: 2px 0; }
+.player.away { opacity: 0.5; }
+
+@media (max-width: 700px) {
+  body.game { flex-direction: column; }
+  #sidePanel { width: 100%; height: 45%; border-left: none; border-top: 1px solid #333; }
+}
