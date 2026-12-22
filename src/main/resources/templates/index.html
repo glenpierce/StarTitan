@@ -2,63 +2,37 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>StarTitan</title>
+    <title>Star Titan</title>
     <link rel="stylesheet" href="/stylesheets/style.css">
 </head>
-<body style="background-color:black; color:white; font-family: monospace; padding: 16px;">
-<h2>StarTitan (Spring Boot)</h2>
-<div id="username"></div>
-<div style="display:flex; gap: 8px; margin-top: 12px;">
-    <button id="createGame">Create New Game</button>
-    <button id="refreshGames">Refresh Games</button>
-    <a href="/login" style="color:#9bd2ff;">Login</a>
-    <a href="/welcome" style="color:#9bd2ff;">Welcome</a>
+<body style="background-color:black">
+<br>
+<div id="selectionPanel" style="width:100px; position: fixed;"></div>
+<div id="infoPanel" style="position: fixed; bottom: 0; color: white; font-family: monospace; display: none;">
+    <div style="display: flex; padding: 8px;">
+        <div style="padding-right: 4px;">Credits</div>
+        <div id="creditsValue"></div>
+        <div id="creditsPerTurn" style="margin-left: auto;"></div>
+    </div>
+    <div style="display: flex; padding: 8px;" onclick="setResearchTarget('weapons')" class="clickable">
+        <div style="padding-right: 4px;">Weapons</div>
+        <div id="weaponsValue"></div>
+        <progress id="weaponsProgress" max="10"></progress>
+    </div>
+    <div style="display: flex; padding: 8px;" onclick="setResearchTarget('defense')" class="clickable">
+        <div style="padding-right: 4px;">Defense</div>
+        <div id="defenseValue"></div>
+        <progress id="defenseProgress" max="10"></progress>
+    </div>
+    <div style="display: flex; padding: 8px;" onclick="setResearchTarget('manufacturing')" class="clickable">
+        <div style="padding-right: 4px;">Manufacturing</div>
+        <div id="manufacturingValue"></div>
+        <progress id="manufacturingProgress" max="10"></progress>
+    </div>
 </div>
-<h3>Available Games</h3>
-<ul id="games"></ul>
-<h3>Realtime State</h3>
-<pre id="state" style="white-space: pre-wrap; max-height: 300px; overflow: auto; border: 1px solid #333; padding: 8px;"></pre>
-
+<div id="playerData" style="color: white; font-family: monospace;"></div>
+<canvas id="domCanvas" width="1100" height="650" style="border:1px solid #000000; padding-top:80px;"></canvas>
 <script src="/javascripts/socket.io.dev.js"></script>
-<script>
-    let userName = null;
-    let gameId = null;
-    const socket = io("http://" + window.location.hostname + ":9092");
-
-    async function loadUser() {
-        const res = await fetch("/session/user");
-        const json = await res.json();
-        userName = json.user;
-        document.getElementById("username").textContent = "User: " + userName;
-    }
-
-    async function loadGames() {
-        const res = await fetch("/getGames");
-        const games = await res.json();
-        const list = document.getElementById("games");
-        list.innerHTML = "";
-        games.forEach((game) => {
-            const item = document.createElement("li");
-            item.textContent = String(game);
-            item.style.cursor = "pointer";
-            item.onclick = () => socket.emit("playerJoin", { selectedGameId: game, user: userName });
-            list.appendChild(item);
-        });
-    }
-
-    document.getElementById("createGame").onclick = () => socket.emit("createNewGame", userName);
-    document.getElementById("refreshGames").onclick = loadGames;
-
-    socket.on("playerAdded", (id) => {
-        gameId = id;
-    });
-
-    socket.on("state", (data) => {
-        document.getElementById("state").textContent = typeof data === "string" ? data : JSON.stringify(data, null, 2);
-    });
-
-    Promise.all([loadUser(), loadGames()]);
-</script>
+<script src="/javascripts/game.js"></script>
 </body>
 </html>
-
