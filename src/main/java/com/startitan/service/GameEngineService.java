@@ -3,9 +3,6 @@ package com.startitan.service;
 import com.corundumstudio.socketio.SocketIOClient;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -14,6 +11,10 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Holds all in-memory games. Socket.IO messages, HTTP requests and the game loop arrive on different
@@ -28,7 +29,7 @@ public class GameEngineService {
 
     private final List<GameSession> games = new CopyOnWriteArrayList<>();
     private final Random random = new Random();
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.shared();
     private volatile Integer newestGameId;
 
     public synchronized GameSession createNewGame() {
@@ -51,7 +52,7 @@ public class GameEngineService {
     public synchronized String gamesAsJson() {
         try {
             return objectMapper.writeValueAsString(games);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Could not serialize games", e);
         }
     }
@@ -108,7 +109,7 @@ public class GameEngineService {
         try {
             JsonNode order = objectMapper.readTree(orderJson);
             dispatchOrder(socketId, game, order);
-        } catch (JsonProcessingException ignored) {
+        } catch (JacksonException ignored) {
             // Ignore malformed client packets.
         }
     }
@@ -116,7 +117,7 @@ public class GameEngineService {
     public synchronized String asJsonMap(GameSession game) {
         try {
             return objectMapper.writeValueAsString(game.map);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return "{}";
         }
     }
@@ -319,7 +320,7 @@ public class GameEngineService {
         }
 
         JsonNode rootOrder = order.path("order").path(0);
-        String type = rootOrder.path("type").asText();
+        String type = rootOrder.path("type").asString("");
 
         switch (type) {
             case "increment" -> incrementStar(game, seat, rootOrder);
@@ -328,7 +329,7 @@ public class GameEngineService {
                 sendStateTo(socketId, game);
             }
             case "researchTarget" -> {
-                String tech = rootOrder.path("tech").asText();
+                String tech = rootOrder.path("tech").asString("");
                 if (RESEARCHABLE.contains(tech)) {
                     game.map.playerData.get(seat).researchTarget = tech;
                 }
@@ -347,12 +348,12 @@ public class GameEngineService {
     }
 
     private void transmitShipOrders(GameSession game, int seat, JsonNode rootOrder) {
-        MapObject origin = findOwnedStar(game, seat, rootOrder.path("origin").asText());
+        MapObject origin = findOwnedStar(game, seat, rootOrder.path("origin").asString(""));
         String destinationId = rootOrder.path("destination").isArray()
-            ? rootOrder.path("destination").path(0).asText()
-            : rootOrder.path("destination").asText();
+            ? rootOrder.path("destination").path(0).asString("")
+            : rootOrder.path("destination").asString("");
         MapObject destination = findStar(game, destinationId);
-        int numberOfShips = rootOrder.path("numberOfShips").asInt();
+        int numberOfShips = rootOrder.path("numberOfShips").asInt(0);
 
         if (origin == null || destination == null || numberOfShips < 1 || numberOfShips > origin.ships) {
             return;
@@ -366,21 +367,21 @@ public class GameEngineService {
     }
 
     private void incrementStar(GameSession game, int seat, JsonNode rootOrder) {
-        MapObject star = findOwnedStar(game, seat, rootOrder.path("id").asText());
+        MapObject star = findOwnedStar(game, seat, rootOrder.path("id").asString(""));
         if (star == null) {
             return;
         }
 
         PlayerData player = game.map.playerData.get(seat);
-        if ("1".equals(rootOrder.path("industry").asText())) {
+        if ("1".equals(rootOrder.path("industry").asString(""))) {
             if (player.spend(star.industry)) {
                 star.industry += 1;
             }
-        } else if ("1".equals(rootOrder.path("science").asText())) {
+        } else if ("1".equals(rootOrder.path("science").asString(""))) {
             if (player.spend(star.science)) {
                 star.science += 1;
             }
-        } else if ("1".equals(rootOrder.path("economy").asText())) {
+        } else if ("1".equals(rootOrder.path("economy").asString(""))) {
             if (player.spend(star.economy)) {
                 star.economy += 1;
             }

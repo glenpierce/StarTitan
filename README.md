@@ -4,7 +4,7 @@ Spring Boot strategy game server
 StarTitan is now a Gradle-based Spring Boot application and the local runtime is Docker-first.
 
 ## Stack
-- Spring Boot 3 (Web, Thymeleaf, JPA)
+- Spring Boot 4 on Java 25 (Web, Thymeleaf, JPA)
 - Socket.IO server (`netty-socketio`) for realtime game events
 - MySQL (via Docker Compose)
 
