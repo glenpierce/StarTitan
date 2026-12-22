@@ -2,41 +2,22 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Login</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Log in - Star Titan</title>
+    <link rel="icon" href="/images/averstaryellow.png">
     <link rel="stylesheet" href="/stylesheets/style.css">
 </head>
-<body style="font-family: monospace; padding: 16px;">
-<h2>Login</h2>
-<div style="display:flex; flex-direction:column; width: 320px; gap: 8px;">
-    <label>Email <input id="username" type="text"></label>
-    <label>Password <input id="password" type="password"></label>
-    <button id="loginButton">Login</button>
-    <a href="/createUser">Create User</a>
+<body class="page">
+<div class="card narrow">
+    <h1>Log in</h1>
+    <form action="/login" method="post">
+        <label>Email <input name="username" type="email" autocomplete="username" required autofocus></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+        <p class="message" role="alert"></p>
+        <button>Log in</button>
+    </form>
+    <p class="dim">New here? <a href="/createUser">Sign up</a> · <a href="/">Back to games</a></p>
 </div>
-<div id="message"></div>
-
-<script>
-    document.getElementById("loginButton").onclick = async () => {
-        const payload = {
-            username: document.getElementById("username").value,
-            password: document.getElementById("password").value
-        };
-
-        const response = await fetch("/login", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload)
-        });
-
-        if (!response.ok) {
-            document.getElementById("message").textContent = "Login failed";
-            return;
-        }
-
-        const redirectTo = await response.text();
-        window.location = redirectTo;
-    };
-</script>
+<script src="/javascripts/auth.js"></script>
 </body>
 </html>
-

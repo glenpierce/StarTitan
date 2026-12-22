@@ -24,12 +24,10 @@ docker compose down
 ```
 
 ## Main Endpoints
-- `GET /` - game page
-- `GET /session/user` - creates/returns session username
-- `GET /getGames` - active in-memory game IDs
-- `POST /login` - JSON login endpoint
-- `POST /createUser` - JSON create-user endpoint
-- `GET /welcome` / `POST /welcome` - lobby page and create-game
+- `GET /` - game list and game screen
+- `GET /session/user` - current player's name and token (creates a guest if needed)
+- `GET /getGames` - games with their names and players
+- `POST /login`, `POST /createUser`, `POST /logout` - accounts
 
 ## Gradle Commands
 If you want to run builds outside Docker:

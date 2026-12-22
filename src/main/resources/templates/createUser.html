@@ -2,42 +2,24 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Create User</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sign up - Star Titan</title>
+    <link rel="icon" href="/images/averstaryellow.png">
     <link rel="stylesheet" href="/stylesheets/style.css">
 </head>
-<body style="font-family: monospace; padding: 16px;">
-<h2>Create User</h2>
-<div style="display:flex; flex-direction:column; width: 320px; gap: 8px;">
-    <label>Alias <input id="alias" type="text"></label>
-    <label>Email <input id="username" type="text"></label>
-    <label>Password <input id="password" type="password"></label>
-    <button id="createButton">Create User</button>
-    <a href="/login">Back to Login</a>
+<body class="page">
+<div class="card narrow">
+    <h1>Sign up</h1>
+    <form action="/createUser" method="post">
+        <label>Player name <input name="alias" maxlength="40" autocomplete="nickname" required autofocus></label>
+        <label>Email <input name="username" type="email" maxlength="254" autocomplete="username" required></label>
+        <label>Password <input name="password" type="password" minlength="8" autocomplete="new-password" required></label>
+        <label>Repeat password <input name="confirmPassword" type="password" autocomplete="new-password" required></label>
+        <p class="message" role="alert"></p>
+        <button>Sign up</button>
+    </form>
+    <p class="dim">Other players see your player name, never your email.<br>Already have an account? <a href="/login">Log in</a> · <a href="/">Back to games</a></p>
 </div>
-<div id="message"></div>
-
-<script>
-    document.getElementById("createButton").onclick = async () => {
-        const payload = {
-            alias: document.getElementById("alias").value,
-            username: document.getElementById("username").value,
-            password: document.getElementById("password").value
-        };
-
-        const response = await fetch("/createUser", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload)
-        });
-
-        if (!response.ok) {
-            document.getElementById("message").textContent = "User creation failed";
-            return;
-        }
-
-        window.location = "/login";
-    };
-</script>
+<script src="/javascripts/auth.js"></script>
 </body>
 </html>
-

@@ -4,7 +4,9 @@ import com.corundumstudio.socketio.Configuration;
 import com.corundumstudio.socketio.SocketIOServer;
 import com.startitan.config.SocketIoProperties;
 import com.startitan.service.GameEngineService;
+import com.startitan.service.Player;
 import com.startitan.service.PlayerTokenService;
+import com.startitan.web.dto.CreateGameMessage;
 import com.startitan.web.dto.PlayerJoinMessage;
 import jakarta.annotation.PreDestroy;
 import org.springframework.stereotype.Component;
@@ -13,6 +15,8 @@ import org.springframework.stereotype.Component;
 public class SocketIoServer {
 
     private static final String UNKNOWN_PLAYER = "Your session has expired. Please reload the page.";
+
+    private static final int MAX_GAME_NAME = 40;
 
     private final SocketIOServer server;
 
@@ -29,9 +33,9 @@ public class SocketIoServer {
             // Connection acknowledged by Socket.IO handshake.
         });
 
-        server.addEventListener("createNewGame", String.class, (client, token, ackSender) ->
-            playerTokenService.verify(token).ifPresentOrElse(player -> {
-                var game = gameEngineService.createNewGame();
+        server.addEventListener("createNewGame", CreateGameMessage.class, (client, data, ackSender) ->
+            playerTokenService.verify(data.token()).ifPresentOrElse(player -> {
+                var game = gameEngineService.createNewGame(gameName(data.name(), player));
                 gameEngineService.addNewPlayer(client, game.id, player);
             }, () -> client.sendEvent("joinRejected", UNKNOWN_PLAYER))
         );
@@ -51,6 +55,14 @@ public class SocketIoServer {
         server.addDisconnectListener(client -> gameEngineService.removePlayer(client.getSessionId().toString()));
 
         server.start();
+    }
+
+    private static String gameName(String requested, Player player) {
+        String name = requested == null ? "" : requested.strip();
+        if (name.isEmpty()) {
+            return player.name() + "'s game";
+        }
+        return name.length() > MAX_GAME_NAME ? name.substring(0, MAX_GAME_NAME) : name;
     }
 
     @PreDestroy

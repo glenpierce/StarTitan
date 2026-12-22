@@ -4,10 +4,31 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Star Titan</title>
+    <link rel="icon" href="/images/averstaryellow.png">
     <link rel="stylesheet" href="/stylesheets/style.css">
     <link rel="stylesheet" href="/stylesheets/game.css">
 </head>
 <body class="game">
+<div id="lobby" class="page" hidden>
+    <div class="card">
+        <div class="row">
+            <h1>Star Titan</h1>
+            <div id="account">
+                <span id="userName"></span>
+                <span id="guestLinks" hidden>· <a href="/login">Log in</a> · <a href="/createUser">Sign up</a></span>
+                <span id="logoutLink" hidden>· <button type="button" id="logout" class="link">Log out</button></span>
+            </div>
+        </div>
+        <p id="lobbyMessage" class="message" role="alert"></p>
+        <form id="createGame" class="row">
+            <input name="name" maxlength="40" placeholder="Name your game" aria-label="Game name" autocomplete="off">
+            <button>Create game</button>
+        </form>
+        <h2>Games</h2>
+        <div id="gameList"></div>
+    </div>
+</div>
+
 <main id="mapArea">
     <canvas id="domCanvas"></canvas>
     <div id="mapHint" hidden></div>
@@ -16,10 +37,13 @@
         <button type="button" id="zoomOut" title="Zoom out (-)" aria-label="Zoom out">&minus;</button>
         <button type="button" id="zoomFit" title="Show the whole map (0)">Fit</button>
     </div>
-    <div id="playerData"></div>
 </main>
 
 <aside id="sidePanel" hidden>
+    <section>
+        <div class="row"><b id="gameName"></b><a href="/">All games</a></div>
+    </section>
+
     <section>
         <div class="row"><span>Next turn</span><span id="turnCountdown"></span></div>
         <progress id="turnProgress" max="1" value="0"></progress>

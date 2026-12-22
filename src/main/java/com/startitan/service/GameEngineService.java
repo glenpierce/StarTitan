@@ -36,8 +36,9 @@ public class GameEngineService {
     private long nextTurnAtNanos = System.nanoTime();
     private long shipsLaunched;
 
-    public synchronized GameSession createNewGame() {
+    public synchronized GameSession createNewGame(String name) {
         GameSession game = new GameSession();
+        game.map.gameName = name;
         game.id = generateRandomId();
         newestGameId = game.id;
         setupGame(game.map);
@@ -48,8 +49,16 @@ public class GameEngineService {
         return game;
     }
 
-    public List<Integer> getGameIds() {
-        return games.stream().map(game -> game.id).toList();
+    /** Lists every game, marking the ones where the given player (null if unknown) already has a seat. */
+    public synchronized List<GameSummary> listGames(String playerKey) {
+        return games.stream().map(game -> new GameSummary(
+            game.id,
+            game.map.gameName,
+            List.copyOf(game.playerNames),
+            MAX_PLAYERS,
+            (int) game.players.stream().filter(Objects::nonNull).count(),
+            game.playerKeys.contains(playerKey)
+        )).toList();
     }
 
     /** Serialized here, under the lock, so callers never read a game while it is changing. */
@@ -457,6 +466,9 @@ public class GameEngineService {
         return null;
     }
 
+    public record GameSummary(int id, String name, List<String> players, int seats, int online, boolean yours) {
+    }
+
     public static class GameSession {
         public int id;
         public String state = "PAUSED";
@@ -476,6 +488,8 @@ public class GameEngineService {
     public static class GameMap {
         private final List<MapObject> mapObjects = new ArrayList<>();
         private final List<PlayerData> playerData = new ArrayList<>();
+
+        public String gameName;
 
         // Refreshed each time the map is sent to a client.
         public int shipSpeed;

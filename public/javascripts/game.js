@@ -11,7 +11,6 @@ const socket = io("http://" + window.location.hostname + ":9092");
 let map;
 let gameId;
 let playerIndex;
-let userName = null;
 let playerToken = null;
 
 let selectedId = null;    // id of the selected star or fleet
@@ -32,50 +31,106 @@ function loadImage(source) {
 const backgroundImage = loadImage("/images/starfield.jpg");
 const neutralStarImage = loadImage("/images/averstarwhite.png");
 
-// ---------------------------------------------------------------- joining a game
+// ---------------------------------------------------------------- lobby
+
+let shownGames = null; // the list as last drawn, to leave it alone while nothing changes
 
 window.onload = async function() {
-    const [session, games] = await Promise.all([
-        fetch("/session/user").then((response) => response.json()),
-        fetch("/getGames").then((response) => response.json())
-    ]);
-    userName = session.user;
-    playerToken = session.token;
-    showGameSelectDialog(games);
+    try {
+        const session = await fetchJson("/session/user");
+        playerToken = session.token;
+        byId("userName").textContent = session.user;
+        byId("guestLinks").hidden = session.loggedIn;
+        byId("logoutLink").hidden = !session.loggedIn;
+    } catch {
+        byId("lobbyMessage").textContent = "Can't reach the server. Please reload the page.";
+    }
+    showLobby();
 };
 
-function showGameSelectDialog(games, message) {
-    byId("gameSelectDialog")?.remove();
-    const dialog = document.createElement("div");
-    dialog.id = "gameSelectDialog";
-
-    const addLine = (text, onClick) => {
-        const line = document.createElement(onClick ? "button" : "div");
-        line.className = "margin";
-        line.style.display = "block";
-        line.textContent = text;
-        if (onClick) {
-            line.addEventListener("click", onClick);
-        }
-        dialog.append(line);
-    };
-
-    addLine(userName);
-    if (message != null) {
-        addLine(message);
+async function fetchJson(url) {
+    const response = await fetch(url);
+    if (!response.ok) {
+        throw new Error(url + " returned " + response.status);
     }
-    games.forEach((game) => addLine(game, () => {
-        dialog.remove();
-        joinGame(game);
-    }));
-    addLine("Create new game", () => {
-        dialog.remove();
-        socket.emit("createNewGame", playerToken);
-    });
-    addLine("login", () => window.location = "/login");
-
-    byId("playerData").append(dialog);
+    return response.json();
 }
+
+function showLobby(message) {
+    if (message) {
+        byId("lobbyMessage").textContent = message;
+    }
+    byId("lobby").hidden = false;
+    refreshGameList();
+}
+
+function hideLobby() {
+    byId("lobby").hidden = true;
+    byId("lobbyMessage").textContent = "";
+}
+
+async function refreshGameList() {
+    let games;
+    try {
+        games = await fetchJson("/getGames");
+    } catch {
+        return; // Keep the last list; the next refresh may succeed.
+    }
+    if (JSON.stringify(games) === shownGames) {
+        return;
+    }
+    shownGames = JSON.stringify(games);
+    games.reverse().sort((a, b) => b.yours - a.yours); // your games first, then newest first
+    byId("gameList").replaceChildren(...games.map(gameRow));
+    if (games.length === 0) {
+        byId("gameList").textContent = "No games yet. Create the first one.";
+    }
+}
+
+function gameRow(game) {
+    const row = document.createElement("div");
+    row.className = "row gameRow";
+    const text = document.createElement("div");
+    const name = document.createElement("b");
+    name.textContent = game.name;
+    const details = document.createElement("div");
+    details.className = "dim";
+    details.textContent = game.players.length + "/" + game.seats + " players · " + game.players.join(", ")
+        + (game.online === 0 ? " · paused, nobody online" : "");
+    text.append(name, details);
+
+    const button = document.createElement("button");
+    const full = game.players.length >= game.seats && !game.yours;
+    button.type = "button";
+    button.textContent = game.yours ? "Rejoin" : full ? "Full" : "Join";
+    button.disabled = full;
+    button.setAttribute("aria-label", button.textContent + " " + game.name);
+    button.addEventListener("click", () => {
+        hideLobby();
+        joinGame(game.id);
+    });
+    row.append(text, button);
+    return row;
+}
+
+setInterval(() => {
+    if (!byId("lobby").hidden && !document.hidden) {
+        refreshGameList();
+    }
+}, 3000);
+
+byId("createGame").addEventListener("submit", (event) => {
+    event.preventDefault();
+    hideLobby();
+    socket.emit("createNewGame", {token: playerToken, name: event.target.elements.name.value});
+});
+
+byId("logout").addEventListener("click", async () => {
+    await fetch("/logout", {method: "POST"});
+    window.location = "/";
+});
+
+// ---------------------------------------------------------------- joining a game
 
 function joinGame(id) {
     socket.emit("playerJoin", {selectedGameId: id, token: playerToken});
@@ -94,19 +149,19 @@ socket.on("playerAdded", function(joinedGameId, seat) {
     document.body.style.setProperty("--player", PLAYER_COLORS[seat]);
 });
 
-socket.on("joinRejected", async function(reason) {
+socket.on("joinRejected", function(reason) {
     gameId = null;
     map = null;
     clearSelection();
     byId("sidePanel").hidden = true;
     byId("mapControls").hidden = true;
-    const games = await fetch("/getGames").then((response) => response.json());
-    showGameSelectDialog(games, reason);
+    showLobby(reason);
 });
 
 socket.on("state", function(data) {
     map = JSON.parse(data);
     nextTurnAt = performance.now() + map.nextTurnInMillis;
+    byId("gameName").textContent = map.gameName;
     byId("sidePanel").hidden = false;
     byId("mapControls").hidden = false;
     refresh();
@@ -237,7 +292,7 @@ function drawEmpire() {
         const active = me().researchTarget === tech;
         button.classList.toggle("active", active);
         button.setAttribute("aria-pressed", active);
-        button.querySelector(".level").textContent = (active ? "researching · " : "") + me()[tech];
+        button.querySelector(".level").textContent = (active ? "active · " : "") + me()[tech];
         const progress = button.querySelector("progress");
         progress.max = me()[tech] * 10;
         progress.value = me()[tech + "Progress"];

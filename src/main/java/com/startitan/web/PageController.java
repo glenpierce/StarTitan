@@ -1,19 +1,10 @@
 package com.startitan.web;
 
-import com.startitan.service.LobbyService;
-import jakarta.servlet.http.HttpSession;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 
 @Controller
 public class PageController {
-
-    private final LobbyService lobbyService;
-
-    public PageController(LobbyService lobbyService) {
-        this.lobbyService = lobbyService;
-    }
 
     @GetMapping("/")
     public String index() {
@@ -30,16 +21,9 @@ public class PageController {
         return "createUser";
     }
 
+    /** The game list used to live here. */
     @GetMapping("/welcome")
-    public String welcomePage(HttpSession session, Model model) {
-        Object username = session.getAttribute("user");
-        if (username == null) {
-            return "redirect:/login";
-        }
-
-        model.addAttribute("username", username);
-        model.addAttribute("gamesObject", lobbyService.findOpenLobbies());
-        return "welcome";
+    public String welcomePage() {
+        return "redirect:/";
     }
 }
-

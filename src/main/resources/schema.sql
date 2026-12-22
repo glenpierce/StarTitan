@@ -4,11 +4,3 @@ CREATE TABLE IF NOT EXISTS users (
     alias_name VARCHAR(254) NOT NULL,
     privileges INT
 );
-
-CREATE TABLE IF NOT EXISTS games (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    name VARCHAR(254) NOT NULL,
-    creator VARCHAR(254) NOT NULL,
-    status INT NOT NULL
-);
-

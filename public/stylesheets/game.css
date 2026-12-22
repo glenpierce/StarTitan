@@ -1,15 +1,14 @@
 body.game {
   display: flex;
   height: 100vh;
-  margin: 0;
-  padding: 0;
   overflow: hidden;
-  font: 14px monospace;
-  --player: #FFFFFF;
 }
 
-[hidden] {
-  display: none !important;
+#lobby {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow-y: auto;
 }
 
 #mapArea {
@@ -53,12 +52,6 @@ body.game {
   gap: 4px;
 }
 
-#playerData {
-  position: absolute;
-  top: 40px;
-  left: 40px;
-}
-
 #sidePanel {
   width: 280px;
   box-sizing: border-box;
@@ -79,15 +72,9 @@ body.game {
   color: var(--player);
 }
 
-.row {
-  display: flex;
-  justify-content: space-between;
-}
-
-.dim {
-  color: #9a9aa5;
-  font-weight: normal;
-}
+#sidePanel .row { gap: 12px; }
+#sidePanel .row a { white-space: nowrap; }
+#gameName { min-width: 0; overflow-wrap: anywhere; }
 
 #sidePanel progress {
   display: block;
@@ -96,19 +83,6 @@ body.game {
   margin: 6px 0;
   accent-color: var(--player);
 }
-
-body.game button {
-  margin: 0;
-  padding: 6px 10px;
-  font: inherit;
-  color: white;
-  background: #15151d;
-  border: 1px solid #444;
-}
-
-body.game button:hover:enabled { border-color: var(--player); }
-body.game button:focus-visible { outline: 2px solid var(--player); }
-body.game button:disabled { color: #777; cursor: default; }
 
 #sidePanel button {
   display: block;

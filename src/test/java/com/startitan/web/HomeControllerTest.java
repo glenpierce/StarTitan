@@ -1,5 +1,6 @@
 package com.startitan.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -34,10 +35,17 @@ class HomeControllerTest {
     }
 
     @Test
+    void listingGamesDoesNotCreateASession() throws Exception {
+        // Otherwise it could race with /session/user and replace the player's identity.
+        var result = mockMvc.perform(get("/getGames")).andExpect(status().isOk()).andReturn();
+        assertThat(result.getRequest().getSession(false)).isNull();
+    }
+
+    @Test
     void testEndpointSerializesGamesWithConnectedPlayers() throws Exception {
         SocketIOClient socket = Mockito.mock(SocketIOClient.class);
         Mockito.when(socket.getSessionId()).thenReturn(UUID.randomUUID());
-        var game = gameEngineService.createNewGame();
+        var game = gameEngineService.createNewGame("Test game");
         gameEngineService.addNewPlayer(socket, game.id, new Player("guest:alice", "alice"));
 
         mockMvc.perform(get("/test"))

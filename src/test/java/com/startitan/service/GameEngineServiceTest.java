@@ -26,7 +26,7 @@ class GameEngineServiceTest {
     @Test
     void soloGameStartsImmediately() {
         SocketIOClient alice = client();
-        var game = engine.createNewGame();
+        var game = engine.createNewGame("Test game");
         engine.addNewPlayer(alice, game.id, guest("alice"));
 
         verify(alice).sendEvent(eq("state"), any(Object[].class));
@@ -41,7 +41,7 @@ class GameEngineServiceTest {
     void gamePausesOnlyWhenEveryoneLeavesAndResumesOnRejoin() {
         SocketIOClient alice = client();
         SocketIOClient bob = client();
-        var game = engine.createNewGame();
+        var game = engine.createNewGame("Test game");
         engine.addNewPlayer(alice, game.id, guest("alice"));
         engine.addNewPlayer(bob, game.id, guest("bob"));
 
@@ -62,8 +62,8 @@ class GameEngineServiceTest {
     void missingGameIdFallsBackToNewestGame() {
         engine.addNewPlayer(client(), null, guest("nobody"));
 
-        engine.createNewGame();
-        var newest = engine.createNewGame();
+        engine.createNewGame("Test game");
+        var newest = engine.createNewGame("Test game");
         engine.addNewPlayer(client(), null, guest("alice"));
 
         assertThat(newest.playerNames).containsExactly("alice");
@@ -72,7 +72,7 @@ class GameEngineServiceTest {
     @Test
     void shipOrderSendsFreshStateToTheOrderingPlayer() {
         SocketIOClient alice = client();
-        var game = engine.createNewGame();
+        var game = engine.createNewGame("Test game");
         engine.addNewPlayer(alice, game.id, guest("alice"));
 
         order(alice, game, shipOrder(home(game, 0), "Orion", 0));
@@ -82,7 +82,7 @@ class GameEngineServiceTest {
 
     @Test
     void ordersArrivingDuringTicksAreNeitherLostNorCorrupted() throws Exception {
-        var game = engine.createNewGame();
+        var game = engine.createNewGame("Test game");
         SocketIOClient alice = mock(SocketIOClient.class, withSettings().stubOnly());
         when(alice.getSessionId()).thenReturn(UUID.randomUUID());
         engine.addNewPlayer(alice, game.id, guest("alice"));
@@ -130,7 +130,7 @@ class GameEngineServiceTest {
     void playersCannotCommandStarsTheyDoNotOwn() {
         SocketIOClient alice = client();
         SocketIOClient stranger = client();
-        var game = engine.createNewGame();
+        var game = engine.createNewGame("Test game");
         engine.addNewPlayer(alice, game.id, guest("alice"));
         engine.addNewPlayer(client(), game.id, guest("bob"));
         MapObject bobsStar = home(game, 1);
@@ -154,7 +154,7 @@ class GameEngineServiceTest {
     @Test
     void shipOrdersMustBeAffordableAndUseTheStarsOwnPositionAndOwner() {
         SocketIOClient alice = client();
-        var game = engine.createNewGame();
+        var game = engine.createNewGame("Test game");
         engine.addNewPlayer(alice, game.id, guest("alice"));
         MapObject home = home(game, 0);
         home.ships = 5;
@@ -179,7 +179,7 @@ class GameEngineServiceTest {
     @Test
     void ownerCanUpgradeAndResearch() {
         SocketIOClient alice = client();
-        var game = engine.createNewGame();
+        var game = engine.createNewGame("Test game");
         engine.addNewPlayer(alice, game.id, guest("alice"));
         MapObject home = home(game, 0);
         var data = game.map.getPlayerData().get(0);
@@ -197,7 +197,7 @@ class GameEngineServiceTest {
 
     @Test
     void fifthPlayerIsRejectedButSeatedPlayersCanRejoin() {
-        var game = engine.createNewGame();
+        var game = engine.createNewGame("Test game");
         for (String name : List.of("a", "b", "c", "d")) {
             engine.addNewPlayer(client(), game.id, guest(name));
         }
@@ -213,7 +213,7 @@ class GameEngineServiceTest {
 
     @Test
     void sameDisplayNameDoesNotTakeOverASeat() {
-        var game = engine.createNewGame();
+        var game = engine.createNewGame("Test game");
         SocketIOClient second = client();
         engine.addNewPlayer(client(), game.id, new Player("guest:1", "Player_7"));
         engine.addNewPlayer(second, game.id, new Player("guest:2", "Player_7"));
@@ -224,7 +224,7 @@ class GameEngineServiceTest {
     @Test
     void broadcastStateDoesNotRevealSocketIds() {
         SocketIOClient alice = client();
-        var game = engine.createNewGame();
+        var game = engine.createNewGame("Test game");
         engine.addNewPlayer(alice, game.id, guest("alice"));
 
         String socketId = alice.getSessionId().toString();
@@ -236,7 +236,7 @@ class GameEngineServiceTest {
     void everyoneSeesWhoIsPlayingAsSoonAsPlayersComeAndGo() {
         SocketIOClient alice = client();
         SocketIOClient bob = client();
-        var game = engine.createNewGame();
+        var game = engine.createNewGame("Test game");
         engine.addNewPlayer(alice, game.id, guest("alice"));
         engine.addNewPlayer(bob, game.id, guest("bob"));
 
@@ -253,7 +253,7 @@ class GameEngineServiceTest {
     @Test
     void starsAreNeverCrowded() {
         for (int round = 0; round < 50; round++) {
-            var stars = engine.createNewGame().map.getMAP();
+            var stars = engine.createNewGame("Test game").map.getMAP();
             assertThat(stars).hasSize(41);
             for (int i = 0; i < stars.size(); i++) {
                 for (int j = i + 1; j < stars.size(); j++) {
@@ -263,6 +263,20 @@ class GameEngineServiceTest {
                 }
             }
         }
+    }
+
+    @Test
+    void gameListShowsNamesPlayersAndWhichGamesAreYours() {
+        SocketIOClient alice = client();
+        var game = engine.createNewGame("Andromeda");
+        engine.addNewPlayer(alice, game.id, guest("alice"));
+        engine.addNewPlayer(client(), game.id, guest("bob"));
+        engine.removePlayer(alice.getSessionId().toString());
+
+        assertThat(engine.listGames("guest:alice")).containsExactly(
+            new GameEngineService.GameSummary(game.id, "Andromeda", List.of("alice", "bob"), 4, 1, true));
+        assertThat(engine.listGames("guest:carol").get(0).yours()).isFalse();
+        assertThat(engine.listGames(null).get(0).yours()).isFalse();
     }
 
     private static Player guest(String name) {
